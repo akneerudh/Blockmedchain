@@ -46,7 +46,11 @@
       "PowerShell(git -C D:\\\\BlockMedChain status --porcelain --untracked-files=all)",
       "PowerShell(\"---untracked-detail---\")",
       "PowerShell(git -C D:\\\\BlockMedChain status --porcelain --untracked-files=all; \"EXIT=$LASTEXITCODE\")",
-      "PowerShell(git -C D:\\\\BlockMedChain log --oneline -3)"
+      "PowerShell(git -C D:\\\\BlockMedChain log --oneline -3)",
+      "PowerShell(git -C D:\\\\BlockMedChain mv ahe_dha.py legacy_ahe_dha.py)",
+      "PowerShell(Set-Location D:\\\\BlockMedChain; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe \"C:\\\\Users\\\\Anirudh\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\D--BlockMedChain\\\\67d8fa59-4715-43bd-9d1e-4a4b3344b2c6\\\\scratchpad\\\\check_imports.py\"; \"EXIT=$LASTEXITCODE\")",
+      "PowerShell(Set-Location D:\\\\BlockMedChain; \"===== legacy_ahe_dha =====\"; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe legacy_ahe_dha.py; \"EXIT=$LASTEXITCODE\")",
+      "PowerShell(Set-Location D:\\\\BlockMedChain; \"===== offchain_storage =====\"; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe offchain_storage.py; \"EXIT=$LASTEXITCODE\")"
     ]
   }
 }

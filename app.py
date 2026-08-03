@@ -23,7 +23,7 @@ from pathlib import Path
 from flask import Flask, request, jsonify, render_template
 from web3 import Web3
 
-from ahe_dha import (
+from legacy_ahe_dha import (
     generate_rsa_keypair,
     serialize_public_key,
     serialize_private_key,

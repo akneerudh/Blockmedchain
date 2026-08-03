@@ -8,7 +8,7 @@ is returned so it can be anchored on-chain via EHRStorage.sol.
 Directory layout:
     offchain_data/
         <patient_id>/
-            <record_id>.json    # encrypted envelope from ahe_dha.encrypt_record()
+            <record_id>.json    # encrypted envelope from legacy_ahe_dha.encrypt_record()
 """
 
 import os
@@ -18,7 +18,7 @@ import uuid
 from pathlib import Path
 from typing import Tuple
 
-from ahe_dha import encrypt_record, decrypt_record, HashChain
+from legacy_ahe_dha import encrypt_record, decrypt_record, HashChain
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey, RSAPrivateKey
 
 # Default storage root (relative to project dir)
@@ -153,7 +153,7 @@ def list_patient_records(patient_id: str, storage_root: Path = STORAGE_ROOT) -> 
 
 if __name__ == "__main__":
     import shutil
-    from ahe_dha import generate_rsa_keypair, HashChain
+    from legacy_ahe_dha import generate_rsa_keypair, HashChain
 
     print("=== Off-chain Storage Self-Test ===\n")
 
