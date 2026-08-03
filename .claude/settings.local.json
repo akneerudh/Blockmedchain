@@ -23,7 +23,25 @@
       "PowerShell(git -C D:\\\\BlockMedChain init; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\pip.exe freeze | Out-File -FilePath D:\\\\BlockMedChain\\\\requirements.txt -Encoding utf8; \\(Get-Content D:\\\\BlockMedChain\\\\requirements.txt | Measure-Object -Line\\).Lines)",
       "PowerShell(git -C D:\\\\BlockMedChain add -An --dry-run . 2>$null | Measure-Object -Line | Select-Object -ExpandProperty Lines; git -C D:\\\\BlockMedChain status --porcelain --untracked-files=all | ForEach-Object { \\($_ -split '/'\\)[0] } | Group-Object | Sort-Object Count -Descending | Select-Object Count, Name -First 15)",
       "PowerShell(git -C D:\\\\BlockMedChain add .)",
-      "PowerShell(git -C D:\\\\BlockMedChain status --porcelain)"
+      "PowerShell(git -C D:\\\\BlockMedChain status --porcelain)",
+      "PowerShell(git -C D:\\\\BlockMedChain\\\\portfolio remote -v)",
+      "PowerShell(\"---remote---\")",
+      "PowerShell(git -C D:\\\\BlockMedChain rm --cached portfolio -q)",
+      "PowerShell(git -C D:\\\\BlockMedChain add .gitignore)",
+      "PowerShell(git -C D:\\\\BlockMedChain log --oneline)",
+      "PowerShell(git -C D:\\\\BlockMedChain ls-files)",
+      "PowerShell(\"---\")",
+      "PowerShell(git -C D:\\\\BlockMedChain commit -q --amend --no-edit)",
+      "PowerShell(git -C D:\\\\BlockMedChain status --short)",
+      "PowerShell(git -C D:\\\\BlockMedChain log --oneline --stat)",
+      "PowerShell(\"---tracked---\")",
+      "PowerShell(\"---status---\")",
+      "PowerShell(\"---log---\")",
+      "PowerShell($b = [System.IO.File]::ReadAllBytes\\(\"D:\\\\BlockMedChain\\\\requirements.txt\"\\)[0..2]; if \\($b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF\\) { \"BOM present\" } else { \"no BOM\" }; Get-Content D:\\\\BlockMedChain\\\\requirements.txt -TotalCount 6)",
+      "PowerShell($t = Get-Content D:\\\\BlockMedChain\\\\requirements.txt -Raw; [System.IO.File]::WriteAllText\\(\"D:\\\\BlockMedChain\\\\requirements.txt\", $t, \\(New-Object System.Text.UTF8Encoding $false\\)\\); git -C D:\\\\BlockMedChain add requirements.txt; git -C D:\\\\BlockMedChain commit -q --amend --no-edit; git -C D:\\\\BlockMedChain log --oneline; git -C D:\\\\BlockMedChain status --short)",
+      "PowerShell(git -C D:\\\\BlockMedChain diff)",
+      "PowerShell(\"---diff---\")",
+      "PowerShell(git -C D:\\\\BlockMedChain add .claude/settings.local.json)"
     ]
   }
 }
