@@ -25,10 +25,21 @@ sensitivity
     Parameter 1. Data Sensitivity Score and encryption tier selection.
 session_keys
     Parameter 2. Session scoped HKDF derived AES keys, width set by tier.
+anchors
+    Parameter 3. Time-chained hash anchors and tamper detection.
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
+from .anchors import (
+    ANCHOR_SIZE,
+    GENESIS_ANCHOR,
+    AnchorChain,
+    AnchorError,
+    ciphertext_digest,
+    compute_anchor,
+    should_anchor,
+)
 from .session_keys import (
     DEFAULT_MAX_RECORDS,
     DEFAULT_TTL_SECONDS,
@@ -81,4 +92,12 @@ __all__ = [
     "new_session",
     "unwrap_session",
     "wrap_session",
+    # Parameter 3: Time-Chained Hash Anchors
+    "ANCHOR_SIZE",
+    "GENESIS_ANCHOR",
+    "AnchorChain",
+    "AnchorError",
+    "ciphertext_digest",
+    "compute_anchor",
+    "should_anchor",
 ]
