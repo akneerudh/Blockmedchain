@@ -180,6 +180,25 @@ class AnchorChain:
         """
         return self._head_bytes().hex()
 
+    def rollback(self, count=1):
+        """
+        Drop the most recent entries from the tail.
+
+        The chain is append-only in normal operation. This exists for one
+        narrow case: an append whose surrounding transaction then failed, so
+        the entry was never published and nothing can have chained onto it.
+        Using it on an entry whose anchor was already written on-chain would
+        silently break the link between the chain and the ledger.
+
+        Returns the number of entries actually removed.
+        """
+        if count < 0:
+            raise AnchorError(f"count must not be negative, got {count}")
+        removed = min(count, len(self.records))
+        for _ in range(removed):
+            self.records.pop()
+        return removed
+
     # -- verification ------------------------------------------------------
 
     def detect_tamper(self):
@@ -378,6 +397,34 @@ def _self_test():
     _check(results, f"detect_tamper returns {tamper_index}",
            chain.detect_tamper() == tamper_index,
            f"got {chain.detect_tamper()}")
+    print()
+
+    # -- 3b. rollback -----------------------------------------------------
+    print("=" * 68)
+    print("3b. ROLLBACK OF AN UNPUBLISHED APPEND")
+    print("=" * 68)
+    rollback_chain = AnchorChain()
+    for i in range(3):
+        rollback_chain.append(os.urandom(ANCHOR_SIZE), f"t{i}", "patient_000",
+                              f"rec-{i}", 3)
+    head_before_append = rollback_chain.head()
+
+    rollback_chain.append(os.urandom(ANCHOR_SIZE), "t3", "patient_000",
+                          "rec-3", 3)
+    _check(results, "append moves the head",
+           rollback_chain.head() != head_before_append)
+
+    removed = rollback_chain.rollback()
+    _check(results, "rollback removes one entry", removed == 1,
+           f"{len(rollback_chain)} records left")
+    _check(results, "rollback restores the previous head",
+           rollback_chain.head() == head_before_append)
+    _check(results, "chain still verifies after rollback",
+           rollback_chain.verify_chain())
+    _check(results, "rollback cannot go past genesis",
+           rollback_chain.rollback(99) == 3 and len(rollback_chain) == 0)
+    _check(results, "emptied chain heads back to genesis",
+           rollback_chain.head() == GENESIS_ANCHOR.hex())
     print()
 
     # -- 4. round trip ----------------------------------------------------

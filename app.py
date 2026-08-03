@@ -4,13 +4,23 @@ BlockMedChain -- Flask REST API
 Connects the AHE-DHA encryption engine, off-chain storage, and on-chain
 smart contracts into a unified backend.
 
+Encryption runs through the ahe_dha package, which composes all four
+parameters:
+    1. Sensitivity score and tier decide the cipher strength per record
+    2. Session keys supply that cipher, one RSA wrap per session not per record
+    3. Time-chained anchors give tamper evidence, persisted across restarts
+    4. Access weights gate every read against the record's own sensitivity
+
 Endpoints:
-    POST   /register          Register a new patient
-    POST   /upload            Encrypt record, store off-chain, write hash on-chain
-    GET    /retrieve/<id>     Fetch hash from chain, verify, decrypt off-chain file
-    POST   /grant-access      Patient grants provider access via smart contract
-    POST   /revoke-access     Patient revokes provider access via smart contract
-    GET    /audit/<id>        Full audit trail for a patient (on-chain events)
+    POST   /register            Register a new patient
+    POST   /upload              Encrypt record, store off-chain, hash on-chain
+    GET    /retrieve/<id>       Verify, gate by parameter 4, decrypt
+    POST   /grant-access        Patient grants provider access via contract
+    POST   /revoke-access       Patient revokes provider access via contract
+    GET    /audit/<id>          Full audit trail for a patient (on-chain)
+    GET    /api/chain           Anchor chain head and tamper check
+    GET    /api/access-preview  Score an access request without reading
+    POST   /api/sensitivity     Score a record without storing it
 
 Start:
     python app.py
@@ -23,24 +33,32 @@ from pathlib import Path
 from flask import Flask, request, jsonify, render_template
 from web3 import Web3
 
+from ahe_dha import evaluate_access, explain
+from ahe_dha.pipeline import (
+    AccessDeniedError,
+    SessionStore,
+    load_chain,
+    save_chain,
+)
+
+# RSA keypair handling is generic crypto plumbing rather than part of the
+# AHE-DHA contribution, so it still comes from the prototype module.
 from legacy_ahe_dha import (
     generate_rsa_keypair,
     serialize_public_key,
     serialize_private_key,
     load_public_key,
     load_private_key,
-    sensitivity_score,
-    check_access,
-    access_sensitivity_weight,
-    HashChain,
 )
 from offchain_storage import (
     store_record,
     retrieve_record,
+    discard_record,
     verify_integrity,
     list_patient_records,
     generate_record_id,
     sha256_of_bytes,
+    patient_dirs,
     STORAGE_ROOT,
 )
 
@@ -56,8 +74,22 @@ PROJECT_ROOT = Path(__file__).parent
 GANACHE_URL = "http://127.0.0.1:7545"
 w3 = Web3(Web3.HTTPProvider(GANACHE_URL))
 
-# Global hash chain (in production this would be persisted)
-hash_chain = HashChain()
+# Time-chained hash anchors (AHE-DHA parameter 3), loaded from disk so tamper
+# detection survives a restart. An in-memory chain reset on every boot would
+# have nothing to check history against.
+anchor_chain = load_chain(STORAGE_ROOT)
+
+# Session key store (AHE-DHA parameter 2). One live session per patient, each
+# secret RSA-wrapped once and reused across that patient's writes.
+session_store = SessionStore(STORAGE_ROOT)
+
+# Default requester identity for reads that do not state one. The provider
+# portal is the main caller, so a clinical read is the sensible default.
+DEFAULT_REQUESTER = {
+    "role": "doctor",
+    "purpose": "treatment",
+    "regulation": "HIPAA",
+}
 
 # In-memory key store: patient_id -> { "private_key": RSAPrivateKey, "public_key": RSAPublicKey }
 # In production, private keys would be held by the patient, not the server.
@@ -235,27 +267,45 @@ def upload_record():
 
     keys = get_or_create_keys(patient_id)
 
-    # Compute sensitivity
-    ss = sensitivity_score(record)
-
-    # Store off-chain (encrypts via AHE-DHA internally)
-    record_id, file_path, data_hash = store_record(
-        record, patient_id, keys["public_key"], hash_chain
+    # Store off-chain. This runs the full AHE-DHA write path: score and tier
+    # from parameter 1, session derived key of the width that tier mandates
+    # from parameter 2, then a time-chained anchor from parameter 3.
+    record_id, file_path, data_hash, envelope = store_record(
+        record, patient_id, keys["public_key"], anchor_chain, session_store
     )
 
-    # Write hash on-chain
-    rid_bytes32 = record_id_to_bytes32(record_id)
-    pid_bytes32 = patient_id_to_bytes32(patient_id)
-    hash_bytes32 = hash_to_bytes32(data_hash)
-    provider_wallet = get_account(provider_index)
+    # The off-chain write and the anchor append are already done at this
+    # point. If anything below fails, both are rolled back, otherwise a
+    # failed upload would leave an orphaned record and a chain entry that
+    # no on-chain transaction backs. The chain is only persisted once the
+    # transaction has actually succeeded.
+    def rollback_offchain():
+        discard_record(record_id, patient_id)
+        anchor_chain.rollback()
 
     try:
+        rid_bytes32 = record_id_to_bytes32(record_id)
+        pid_bytes32 = patient_id_to_bytes32(patient_id)
+        hash_bytes32 = hash_to_bytes32(data_hash)
+        provider_wallet = get_account(provider_index)
+
         tx_hash = ehr_storage.functions.uploadRecord(
             rid_bytes32, pid_bytes32, hash_bytes32, file_path
         ).transact({"from": provider_wallet})
         receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
     except Exception as e:
-        return jsonify({"error": str(e)}), 400
+        rollback_offchain()
+        return jsonify({
+            "error": str(e),
+            "rolled_back": True,
+            "detail": "on-chain write failed, off-chain record and anchor "
+                      "were rolled back",
+        }), 400
+
+    save_chain(anchor_chain, STORAGE_ROOT)
+
+    sensitivity = envelope["sensitivity"]
+    anchor = envelope["anchor"]
 
     return jsonify({
         "status": "uploaded",
@@ -263,7 +313,23 @@ def upload_record():
         "patient_id": patient_id,
         "file_path": file_path,
         "data_hash": data_hash,
-        "sensitivity_score": ss,
+        "sensitivity_score": sensitivity["score"],
+        "tier": sensitivity["tier"],
+        "tier_name": sensitivity["tier_name"],
+        "cipher": envelope["session"]["cipher"],
+        "key_bits": envelope["session"]["key_bits"],
+        "session_id": envelope["session"]["session_id"],
+        "anchor": {
+            "index": anchor["index"],
+            "hash": anchor["hash"],
+            "head": anchor_chain.head(),
+            "interval": anchor["interval"],
+            # Whether the tier policy calls for publishing the head on-chain.
+            # EHRStorage.sol has no method to accept an anchor head yet, so
+            # this is reported rather than acted on.
+            "publish_due": anchor["publish"],
+            "published": False,
+        },
         "tx_hash": receipt.transactionHash.hex(),
         "gas_used": receipt.gasUsed,
     }), 201
@@ -271,10 +337,29 @@ def upload_record():
 
 @app.route("/retrieve/<patient_id>/<record_id>", methods=["GET"])
 def retrieve(patient_id, record_id):
-    """Fetch hash from chain, verify integrity, decrypt off-chain file."""
+    """Fetch hash from chain, verify integrity, decrypt off-chain file.
+
+    The read is gated by AHE-DHA parameter 4. The requester identity comes
+    from query parameters, defaulting to a clinical read:
+
+        /retrieve/<patient_id>/<record_id>?role=researcher&purpose=research
+
+    A refused read returns 403 with the full decision, so the caller can see
+    both the request weight and the threshold the record demanded.
+    """
     require_contracts()
 
     keys = get_or_create_keys(patient_id)
+
+    requester = {
+        "role": request.args.get("role", DEFAULT_REQUESTER["role"]),
+        "purpose": request.args.get("purpose", DEFAULT_REQUESTER["purpose"]),
+        "regulation": request.args.get(
+            "regulation", DEFAULT_REQUESTER["regulation"]
+        ),
+        "is_owner": request.args.get("is_owner", "").lower() == "true",
+        "emergency": request.args.get("emergency", "").lower() == "true",
+    }
 
     # Get on-chain record
     rid_bytes32 = record_id_to_bytes32(record_id)
@@ -289,13 +374,22 @@ def retrieve(patient_id, record_id):
     # Verify off-chain integrity against on-chain hash
     integrity_ok = verify_integrity(record_id, patient_id, stored_hash)
 
-    # Decrypt
+    # Decrypt, gated by parameter 4
     try:
-        decrypted, actual_hash = retrieve_record(
-            record_id, patient_id, keys["private_key"]
+        decrypted, actual_hash, decision = retrieve_record(
+            record_id, patient_id, keys["private_key"], session_store,
+            requester=requester,
         )
     except FileNotFoundError:
         return jsonify({"error": "Off-chain file not found"}), 404
+    except AccessDeniedError as exc:
+        return jsonify({
+            "error": "access denied",
+            "record_id": record_id,
+            "patient_id": patient_id,
+            "requester": requester,
+            "decision": exc.decision,
+        }), 403
 
     return jsonify({
         "status": "retrieved",
@@ -305,6 +399,8 @@ def retrieve(patient_id, record_id):
         "on_chain_hash": stored_hash,
         "provider": on_chain[3],
         "timestamp": on_chain[4],
+        "requester": requester,
+        "access_decision": decision,
         "record": decrypted,
     })
 
@@ -508,37 +604,95 @@ def api_database():
     total_records = 0
     total_bytes = 0
 
-    if STORAGE_ROOT.exists():
-        for patient_dir in sorted(p for p in STORAGE_ROOT.iterdir() if p.is_dir()):
-            records = []
-            for record_file in sorted(
-                patient_dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True
-            ):
-                file_bytes = record_file.read_bytes()
-                stat = record_file.stat()
-                records.append({
-                    "record_id": record_file.stem,
-                    "size_bytes": stat.st_size,
-                    "modified": int(stat.st_mtime),
-                    "data_hash": sha256_of_bytes(file_bytes),
-                })
-
-            total_records += len(records)
-            total_bytes += sum(r["size_bytes"] for r in records)
-            patients.append({
-                "patient_id": patient_dir.name,
-                "record_count": len(records),
-                "records": records,
+    # patient_dirs skips framework state directories such as _sessions, which
+    # sit alongside patient directories but are not patients.
+    for patient_dir in patient_dirs(STORAGE_ROOT):
+        records = []
+        for record_file in sorted(
+            patient_dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True
+        ):
+            file_bytes = record_file.read_bytes()
+            stat = record_file.stat()
+            records.append({
+                "record_id": record_file.stem,
+                "size_bytes": stat.st_size,
+                "modified": int(stat.st_mtime),
+                "data_hash": sha256_of_bytes(file_bytes),
+                "format": json.loads(file_bytes).get("format", "legacy"),
             })
+
+        total_records += len(records)
+        total_bytes += sum(r["size_bytes"] for r in records)
+        patients.append({
+            "patient_id": patient_dir.name,
+            "record_count": len(records),
+            "records": records,
+        })
 
     return jsonify({
         "storage_root": str(STORAGE_ROOT),
         "total_patients": len(patients),
         "total_records": total_records,
         "total_bytes": total_bytes,
-        "hash_chain_length": len(hash_chain.chain),
+        "anchor_chain_length": len(anchor_chain),
         "patients": patients,
     })
+
+
+@app.route("/api/chain", methods=["GET"])
+def api_chain():
+    """Anchor chain state and tamper check (AHE-DHA parameter 3).
+
+    head is the value that would be published on-chain. tamper_index is the
+    position of the first broken link, or null when the chain is intact.
+    """
+    broken_at = anchor_chain.detect_tamper()
+    return jsonify({
+        "length": len(anchor_chain),
+        "head": anchor_chain.head(),
+        "intact": broken_at is None,
+        "tamper_index": broken_at,
+        "records": anchor_chain.to_dict()["records"],
+    })
+
+
+@app.route("/api/access-preview", methods=["GET"])
+def api_access_preview():
+    """Score an access request without touching any record.
+
+    Lets the UI show why a read would be granted or refused before making it:
+
+        /api/access-preview?role=researcher&purpose=research&score=0.82
+    """
+    try:
+        score = float(request.args.get("score", 0.0))
+    except ValueError:
+        return jsonify({"error": "score must be a number"}), 400
+
+    decision = evaluate_access(
+        score,
+        role=request.args.get("role", DEFAULT_REQUESTER["role"]),
+        purpose=request.args.get("purpose", DEFAULT_REQUESTER["purpose"]),
+        regulation=request.args.get(
+            "regulation", DEFAULT_REQUESTER["regulation"]
+        ),
+        is_owner=request.args.get("is_owner", "").lower() == "true",
+        emergency=request.args.get("emergency", "").lower() == "true",
+    )
+    return jsonify(decision)
+
+
+@app.route("/api/sensitivity", methods=["POST"])
+def api_sensitivity():
+    """Score a record without storing it (AHE-DHA parameter 1).
+
+    Returns the full component breakdown, so the UI and the paper can show
+    how a score was reached rather than only the number.
+    """
+    record = (request.get_json(silent=True) or {}).get("record")
+    if not isinstance(record, dict):
+        return jsonify({"error": "record object is required"}), 400
+    return jsonify(explain(record))
 
 
 @app.route("/api/status", methods=["GET"])
@@ -550,7 +704,9 @@ def api_status():
         "ganache_connected": ganache_connected,
         "contracts_deployed": contracts_loaded,
         "accounts": w3.eth.accounts[:5] if ganache_connected else [],
-        "hash_chain_length": len(hash_chain.chain),
+        "anchor_chain_length": len(anchor_chain),
+        "anchor_chain_head": anchor_chain.head(),
+        "anchor_chain_intact": anchor_chain.verify_chain(),
     })
 
 
@@ -563,5 +719,8 @@ if __name__ == "__main__":
     print(f"Ganache: {GANACHE_URL} (connected: {w3.is_connected()})")
     print(f"Contracts loaded: {patient_registry is not None}")
     print(f"Off-chain storage: {STORAGE_ROOT}")
+    print(f"Anchor chain: {len(anchor_chain)} records, "
+          f"intact: {anchor_chain.verify_chain()}")
+    print(f"Anchor head: {anchor_chain.head()}")
     print()
     app.run(debug=True, port=5555, use_reloader=False)

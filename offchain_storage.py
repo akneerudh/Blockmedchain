@@ -5,24 +5,45 @@ Handles writing and reading encrypted EHR envelopes to/from local storage.
 Each encrypted record is stored as a JSON file. The file's SHA-256 hash
 is returned so it can be anchored on-chain via EHRStorage.sol.
 
+Encryption is delegated to the ahe_dha package, which composes all four
+AHE-DHA parameters. This module only deals with placement on disk, hashing
+and format dispatch.
+
 Directory layout:
     offchain_data/
+        _anchor_chain.json          # serialised time-chained hash anchors
+        _sessions/
+            <session_id>.json       # RSA-wrapped session secret
         <patient_id>/
-            <record_id>.json    # encrypted envelope from legacy_ahe_dha.encrypt_record()
+            <record_id>.json        # encrypted envelope from ahe_dha.pipeline
+
+Session files are the critical backup target. Losing one makes every record
+written under that session unrecoverable. Record files alone are not enough.
+
+Format dispatch
+---------------
+Envelopes written by the current pipeline carry a "format" field. Envelopes
+written by the older prototype do not. retrieve_record detects which it is
+holding and routes accordingly, so records stored before the cutover remain
+readable.
 """
 
-import os
-import json
 import hashlib
+import json
 import uuid
 from pathlib import Path
 from typing import Tuple
 
-from legacy_ahe_dha import encrypt_record, decrypt_record, HashChain
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey, RSAPrivateKey
+
+from ahe_dha import pipeline
+from ahe_dha.pipeline import SessionStore, load_chain, save_chain
 
 # Default storage root (relative to project dir)
 STORAGE_ROOT = Path(__file__).parent / "offchain_data"
+
+#: Directory names under STORAGE_ROOT that are framework state, not patients.
+RESERVED_NAMES = {pipeline.SESSION_DIRNAME}
 
 
 def _ensure_dir(path: Path) -> None:
@@ -39,6 +60,15 @@ def sha256_of_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def patient_dirs(storage_root: Path = STORAGE_ROOT):
+    """Yield patient directories, skipping framework state directories."""
+    if not storage_root.exists():
+        return
+    for path in sorted(storage_root.iterdir()):
+        if path.is_dir() and path.name not in RESERVED_NAMES:
+            yield path
+
+
 # ---------------------------------------------------------------------------
 # Store
 # ---------------------------------------------------------------------------
@@ -47,29 +77,37 @@ def store_record(
     record: dict,
     patient_id: str,
     recipient_public_key: RSAPublicKey,
-    hash_chain: HashChain,
+    chain,
+    session_store: SessionStore,
     record_id: str | None = None,
     storage_root: Path = STORAGE_ROOT,
-) -> Tuple[str, str, str]:
+) -> Tuple[str, str, str, dict]:
     """Encrypt a patient record and persist it off-chain.
 
     Steps:
-        1. Encrypt the record with AHE-DHA (AES-256 + RSA + hash anchor)
+        1. Run the AHE-DHA write path: score, tier, session key, encrypt,
+           anchor
         2. Serialize the envelope to JSON
         3. Write to  offchain_data/<patient_id>/<record_id>.json
         4. Compute SHA-256 of the stored file bytes
 
     Returns:
-        (record_id, file_path, data_hash)
+        (record_id, file_path, data_hash, envelope)
         - record_id:  unique identifier for this record
         - file_path:  relative path to the stored file (the "storage ref")
         - data_hash:  SHA-256 hex digest of the file contents (goes on-chain)
+        - envelope:   the full AHE-DHA envelope, carrying the sensitivity
+                      tier, session details and anchor. The caller uses
+                      envelope["anchor"]["publish"] to decide whether this
+                      write also pushes the head anchor on-chain.
     """
     if record_id is None:
         record_id = generate_record_id()
 
-    # 1. Encrypt
-    envelope = encrypt_record(record, recipient_public_key, hash_chain)
+    # 1. Encrypt through the four parameter pipeline
+    envelope = pipeline.encrypt_record(
+        record, patient_id, record_id, recipient_public_key, chain, session_store
+    )
 
     # 2. Serialize
     envelope_bytes = json.dumps(envelope, ensure_ascii=False, indent=2).encode("utf-8")
@@ -86,7 +124,7 @@ def store_record(
     # Return relative path as the storage reference
     rel_path = str(file_path.relative_to(storage_root.parent))
 
-    return record_id, rel_path, data_hash
+    return record_id, rel_path, data_hash, envelope
 
 
 # ---------------------------------------------------------------------------
@@ -97,12 +135,27 @@ def retrieve_record(
     record_id: str,
     patient_id: str,
     recipient_private_key: RSAPrivateKey,
+    session_store: SessionStore | None = None,
+    requester: dict | None = None,
     storage_root: Path = STORAGE_ROOT,
-) -> Tuple[dict, str]:
+) -> Tuple[dict, str, dict | None]:
     """Read an encrypted envelope from off-chain storage, verify, and decrypt.
 
+    requester, when given, is passed to AHE-DHA parameter 4 to gate the read.
+    Omitting it skips the access check, which is correct for internal calls
+    that never hand plaintext to a caller.
+
+    Envelopes written before the pipeline cutover are decrypted through the
+    older prototype, so historical records stay readable.
+
     Returns:
-        (decrypted_record, data_hash)
+        (decrypted_record, data_hash, decision)
+        decision is the parameter 4 result, or None when the access gate was
+        skipped or the envelope is a legacy one.
+
+    Raises:
+        FileNotFoundError    no such record on disk
+        AccessDeniedError    parameter 4 refused the read
     """
     file_path = storage_root / patient_id / f"{record_id}.json"
     if not file_path.exists():
@@ -110,11 +163,71 @@ def retrieve_record(
 
     envelope_bytes = file_path.read_bytes()
     data_hash = sha256_of_bytes(envelope_bytes)
-
     envelope = json.loads(envelope_bytes)
-    decrypted = decrypt_record(envelope, recipient_private_key)
 
-    return decrypted, data_hash
+    if pipeline.is_supported(envelope):
+        if session_store is None:
+            session_store = SessionStore(storage_root)
+        decrypted, decision = pipeline.decrypt_record(
+            envelope, recipient_private_key, session_store, requester=requester
+        )
+        return decrypted, data_hash, decision
+
+    # Pre-cutover envelope. Gate it too, then decrypt through the older
+    # prototype. The legacy envelope carries its own sensitivity score. If it
+    # is missing, assume maximum sensitivity so the gate fails closed rather
+    # than letting an unscored record through.
+    from legacy_ahe_dha import decrypt_record as legacy_decrypt
+
+    decision = None
+    if requester is not None:
+        decision = pipeline.evaluate_access(
+            envelope.get("sensitivity_score", 1.0), **requester
+        )
+        if not decision["granted"]:
+            raise pipeline.AccessDeniedError(decision)
+
+    return legacy_decrypt(envelope, recipient_private_key), data_hash, decision
+
+
+def discard_record(
+    record_id: str,
+    patient_id: str,
+    storage_root: Path = STORAGE_ROOT,
+) -> bool:
+    """Delete a stored envelope. Returns True if a file was removed.
+
+    Used to roll back a write whose on-chain transaction failed, so a failed
+    upload does not leave an orphaned record behind. The caller should also
+    roll back the anchor chain entry for the same record.
+
+    The session's issued-record counter is not rolled back. That only spends
+    a little of the session budget and has no effect on correctness.
+    """
+    file_path = storage_root / patient_id / f"{record_id}.json"
+    if not file_path.exists():
+        return False
+    file_path.unlink()
+
+    # Remove the patient directory too if this was their only record, so a
+    # failed first upload does not leave an empty directory behind.
+    patient_dir = file_path.parent
+    if not any(patient_dir.iterdir()):
+        patient_dir.rmdir()
+    return True
+
+
+def envelope_format(
+    record_id: str,
+    patient_id: str,
+    storage_root: Path = STORAGE_ROOT,
+) -> str:
+    """Return the format tag of a stored envelope, or "legacy" if untagged."""
+    file_path = storage_root / patient_id / f"{record_id}.json"
+    if not file_path.exists():
+        raise FileNotFoundError(f"No off-chain record at {file_path}")
+    envelope = json.loads(file_path.read_bytes())
+    return envelope.get("format", "legacy")
 
 
 # ---------------------------------------------------------------------------
@@ -153,14 +266,19 @@ def list_patient_records(patient_id: str, storage_root: Path = STORAGE_ROOT) -> 
 
 if __name__ == "__main__":
     import shutil
-    from legacy_ahe_dha import generate_rsa_keypair, HashChain
+
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    from ahe_dha.pipeline import AccessDeniedError
 
     print("=== Off-chain Storage Self-Test ===\n")
 
     # Setup
     test_root = Path(__file__).parent / "offchain_data_test"
-    private_key, public_key = generate_rsa_keypair()
-    chain = HashChain()
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    public_key = private_key.public_key()
+    chain = load_chain(test_root)
+    store = SessionStore(test_root)
     patient_id = "patient_001"
 
     sample = {
@@ -182,12 +300,24 @@ if __name__ == "__main__":
     }
 
     # Store
-    record_id, file_path, data_hash = store_record(
-        sample, patient_id, public_key, chain, storage_root=test_root
+    record_id, file_path, data_hash, envelope = store_record(
+        sample, patient_id, public_key, chain, store, storage_root=test_root
     )
+    sens = envelope["sensitivity"]
     print(f"Stored record:  {record_id}")
     print(f"File path:      {file_path}")
     print(f"Data hash:      {data_hash[:32]}...")
+    print(f"Sensitivity:    SS {sens['score']} -> tier {sens['tier']} "
+          f"{sens['tier_name']}")
+    print(f"Cipher:         {envelope['session']['cipher']} "
+          f"({envelope['session']['key_bits']} bit)")
+    print(f"Anchor publish: {envelope['anchor']['publish']} "
+          f"(interval {envelope['anchor']['interval']})")
+
+    # Format
+    fmt = envelope_format(record_id, patient_id, storage_root=test_root)
+    assert fmt == pipeline.ENVELOPE_FORMAT, f"unexpected format {fmt}"
+    print(f"Envelope format: {fmt}")
 
     # List
     records = list_patient_records(patient_id, storage_root=test_root)
@@ -197,28 +327,65 @@ if __name__ == "__main__":
     ok = verify_integrity(record_id, patient_id, data_hash, storage_root=test_root)
     print(f"Integrity check: {'PASS' if ok else 'FAIL'}")
 
-    # Retrieve and decrypt
-    decrypted, retrieved_hash = retrieve_record(
-        record_id, patient_id, private_key, storage_root=test_root
+    # Retrieve and decrypt, no access gate
+    decrypted, retrieved_hash, decision = retrieve_record(
+        record_id, patient_id, private_key, store, storage_root=test_root
     )
     assert decrypted == sample, "Decrypted record does not match original!"
     assert retrieved_hash == data_hash, "Hash mismatch on retrieval!"
+    assert decision is None, "No requester was given, so there should be no decision"
     print(f"Decryption:      OK (matches original)")
     print(f"Hash on retrieve: matches stored hash")
 
+    # Retrieve with the access gate
+    decrypted, _, decision = retrieve_record(
+        record_id, patient_id, private_key, store,
+        requester={"role": "treating_doctor", "purpose": "treatment"},
+        storage_root=test_root,
+    )
+    assert decrypted == sample and decision["granted"], "Doctor should be granted"
+    print(f"Access granted:  treating_doctor W {decision['weight']} "
+          f"vs T {decision['threshold']}")
+
+    try:
+        retrieve_record(
+            record_id, patient_id, private_key, store,
+            requester={"role": "researcher", "purpose": "research"},
+            storage_root=test_root,
+        )
+        raise AssertionError("Researcher should have been denied")
+    except AccessDeniedError as exc:
+        print(f"Access denied:   researcher W {exc.decision['weight']} "
+              f"vs T {exc.decision['threshold']}")
+
     # Store a second record
     sample2 = {**sample, "Name": "Leslie Terry", "Medical Condition": "Obesity"}
-    rid2, fp2, dh2 = store_record(
-        sample2, patient_id, public_key, chain, storage_root=test_root
+    rid2, fp2, dh2, env2 = store_record(
+        sample2, patient_id, public_key, chain, store, storage_root=test_root
     )
     records = list_patient_records(patient_id, storage_root=test_root)
     print(f"\nStored 2nd record: {rid2}")
     print(f"Patient now has {len(records)} records")
 
-    # Hash chain integrity
-    assert chain.verify_chain(), "Hash chain broken!"
-    print(f"Hash chain length: {len(chain.chain)} (genesis + {len(chain.chain)-1} records)")
-    print(f"Hash chain integrity: VALID")
+    # Both records share one session, so one wrapped secret covers both
+    session_files = list((test_root / pipeline.SESSION_DIRNAME).glob("*.json"))
+    assert env2["session"]["session_id"] == envelope["session"]["session_id"]
+    assert len(session_files) == 1, f"expected 1 session file, got {len(session_files)}"
+    print(f"Session files:   {len(session_files)} covering {len(records)} records")
+
+    # Patient listing must not pick up framework directories
+    listed = [p.name for p in patient_dirs(test_root)]
+    assert listed == [patient_id], f"unexpected patient dirs: {listed}"
+    print(f"Patient dirs:    {listed} (framework state excluded)")
+
+    # Anchor chain integrity and persistence
+    assert chain.verify_chain(), "Anchor chain broken!"
+    save_chain(chain, test_root)
+    reloaded = load_chain(test_root)
+    assert reloaded.head() == chain.head(), "Chain head changed across reload"
+    assert reloaded.verify_chain(), "Reloaded chain does not verify"
+    print(f"Anchor chain:    {len(chain)} records, head {chain.head()[:32]}...")
+    print(f"Chain integrity: VALID (survives reload)")
 
     # Cleanup test directory
     shutil.rmtree(test_root)
