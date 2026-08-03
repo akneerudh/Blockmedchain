@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BlockMedChain</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#x1f3e5;</text></svg>">
+</head>
+<body>
+    <!-- Sidebar -->
+    <aside class="sidebar">
+        <div class="sidebar-brand">
+            <div class="brand-icon">&#x1f3e5;</div>
+            <div>
+                <span class="brand-text">BlockMedChain</span>
+                <span class="brand-sub">Secure Health Ledger</span>
+            </div>
+        </div>
+
+        <nav class="sidebar-nav">
+            <button class="nav-item active" data-view="patient" onclick="switchView('patient')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/>
+                    <circle cx="12" cy="7" r="4"/>
+                </svg>
+                <span>Patient</span>
+            </button>
+            <button class="nav-item" data-view="provider" onclick="switchView('provider')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
+                </svg>
+                <span>Provider</span>
+            </button>
+            <button class="nav-item" data-view="audit" onclick="switchView('audit')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <circle cx="12" cy="12" r="10"/>
+                    <polyline points="12 6 12 12 16 14"/>
+                </svg>
+                <span>Audit Trail</span>
+            </button>
+        </nav>
+
+        <div class="sidebar-footer">
+            <div class="connection-status" id="connectionStatus">
+                <span class="status-dot"></span>
+                <span class="status-text">Checking...</span>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Main -->
+    <main class="main-content">
+        <!-- Top bar -->
+        <header class="topbar">
+            <div class="topbar-title">
+                <h1 class="site-title">BlockMedChain</h1>
+                <span class="page-subtitle" id="viewTitle">Patient Dashboard</span>
+            </div>
+            <div>
+                <button class="btn btn-outline btn-sm" id="walletBtn" onclick="connectWallet()">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="1" y="4" width="22" height="16" rx="2"/>
+                        <line x1="1" y1="10" x2="23" y2="10"/>
+                    </svg>
+                    Connect Wallet
+                </button>
+            </div>
+        </header>
+
+        <!-- ================ PATIENT VIEW ================ -->
+        <section class="view active" id="view-patient">
+
+            <!-- Hero banners -->
+            <div class="hero-strip">
+                <div class="hero-banner hero-banner-primary">
+                    <div>
+                        <div class="hero-banner-tag">&#x1f512; AHE-DHA Encrypted</div>
+                        <h3>Blockchain-Secured<br>Medical Records</h3>
+                        <p>Patient data encrypted and anchored on-chain. Tamper-proof and fully auditable.</p>
+                    </div>
+                </div>
+                <div class="hero-banner hero-banner-secondary">
+                    <div>
+                        <div class="hero-banner-tag">&#x26d3; On-chain</div>
+                        <h3>Smart Contract<br>Access Control</h3>
+                        <p>Patients grant and revoke provider access directly through the blockchain.</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="section-label">Registration & Records</div>
+
+            <div class="grid grid-2">
+                <!-- Register -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2>Register Patient</h2>
+                        <span class="badge badge-blue">On-chain</span>
+                    </div>
+                    <div class="card-body">
+                        <div class="form-group">
+                            <label>Patient ID</label>
+                            <input type="text" id="regPatientId" placeholder="e.g. patient_001" class="input">
+                        </div>
+                        <div class="form-group">
+                            <label>Wallet Account</label>
+                            <select id="regAccountIndex" class="input"></select>
+                        </div>
+                        <div class="form-group">
+                            <label>Full Name</label>
+                            <input type="text" id="regName" placeholder="Bobby Jackson" class="input">
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label>Age</label>
+                                <input type="number" id="regAge" placeholder="30" class="input">
+                            </div>
+                            <div class="form-group">
+                                <label>Gender</label>
+                                <select id="regGender" class="input">
+                                    <option value="Male">Male</option>
+                                    <option value="Female">Female</option>
+                                    <option value="Other">Other</option>
+                                </select>
+                            </div>
+                        </div>
+                        <button class="btn btn-primary btn-full" onclick="registerPatient()">
+                            Register on Blockchain
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Upload Record -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2>Upload EHR Record</h2>
+                        <span class="badge badge-green">AHE-DHA Encrypted</span>
+                    </div>
+                    <div class="card-body">
+                        <div class="form-group">
+                            <label>Patient ID</label>
+                            <input type="text" id="uploadPatientId" placeholder="patient_001" class="input">
+                        </div>
+                        <div class="form-group">
+                            <label>Provider Account</label>
+                            <select id="uploadProviderIndex" class="input"></select>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label>Medical Condition</label>
+                                <input type="text" id="uploadCondition" placeholder="e.g. Diabetes" class="input">
+                            </div>
+                            <div class="form-group">
+                                <label>Blood Type</label>
+                                <select id="uploadBloodType" class="input">
+                                    <option>A+</option><option>A-</option>
+                                    <option>B+</option><option>B-</option>
+                                    <option>AB+</option><option>AB-</option>
+                                    <option>O+</option><option>O-</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label>Medication</label>
+                                <input type="text" id="uploadMedication" placeholder="Paracetamol" class="input">
+                            </div>
+                            <div class="form-group">
+                                <label>Test Results</label>
+                                <select id="uploadTestResults" class="input">
+                                    <option>Normal</option>
+                                    <option>Abnormal</option>
+                                    <option>Inconclusive</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label>Doctor</label>
+                                <input type="text" id="uploadDoctor" placeholder="Dr. Matthew Smith" class="input">
+                            </div>
+                            <div class="form-group">
+                                <label>Hospital</label>
+                                <input type="text" id="uploadHospital" placeholder="City General" class="input">
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label>Admission Date</label>
+                                <input type="date" id="uploadAdmission" class="input">
+                            </div>
+                            <div class="form-group">
+                                <label>Discharge Date</label>
+                                <input type="date" id="uploadDischarge" class="input">
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label>Admission Type</label>
+                                <select id="uploadAdmissionType" class="input">
+                                    <option>Elective</option>
+                                    <option>Urgent</option>
+                                    <option>Emergency</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Billing Amount (&#8377;)</label>
+                                <input type="number" id="uploadBilling" placeholder="18856.28" class="input" step="0.01">
+                            </div>
+                        </div>
+                        <button class="btn btn-primary btn-full" onclick="uploadRecord()">
+                            Encrypt &amp; Upload
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Access Control -->
+            <div class="section-label" style="margin-top:32px">Access Control</div>
+            <div class="card">
+                <div class="card-header">
+                    <h2>Grant or Revoke Provider Access</h2>
+                    <span class="badge badge-purple">Smart Contract</span>
+                </div>
+                <div class="card-body">
+                    <div class="form-row-3">
+                        <div class="form-group">
+                            <label>Patient ID</label>
+                            <input type="text" id="accessPatientId" placeholder="patient_001" class="input">
+                        </div>
+                        <div class="form-group">
+                            <label>Patient Account</label>
+                            <select id="accessPatientIndex" class="input"></select>
+                        </div>
+                        <div class="form-group">
+                            <label>Provider Address</label>
+                            <input type="text" id="accessProviderAddr" placeholder="0x..." class="input">
+                        </div>
+                    </div>
+                    <div class="btn-group">
+                        <button class="btn btn-success" onclick="grantAccess()">Grant Access</button>
+                        <button class="btn btn-danger" onclick="revokeAccess()">Revoke Access</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================ PROVIDER VIEW ================ -->
+        <section class="view" id="view-provider">
+            <div class="section-label">Record Retrieval</div>
+
+            <div class="grid grid-2">
+                <!-- Retrieve -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2>Retrieve Record</h2>
+                        <span class="badge badge-green">Decrypt</span>
+                    </div>
+                    <div class="card-body">
+                        <div class="form-group">
+                            <label>Patient ID</label>
+                            <input type="text" id="retrievePatientId" placeholder="patient_001" class="input">
+                        </div>
+                        <div class="form-group">
+                            <label>Record ID</label>
+                            <input type="text" id="retrieveRecordId" placeholder="From upload response" class="input">
+                        </div>
+                        <button class="btn btn-primary btn-full" onclick="retrieveRecord()">
+                            Retrieve &amp; Decrypt
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Display -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2>Decrypted Record</h2>
+                        <div id="integrityBadge"></div>
+                    </div>
+                    <div class="card-body">
+                        <div id="recordDisplay" class="record-display">
+                            <div class="empty-state">
+                                <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                                    <rect x="3" y="3" width="18" height="18" rx="2"/>
+                                    <line x1="3" y1="9" x2="21" y2="9"/>
+                                    <line x1="9" y1="21" x2="9" y2="9"/>
+                                </svg>
+                                <p>Retrieve a record to view it here</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================ AUDIT VIEW ================ -->
+        <section class="view" id="view-audit">
+            <div class="section-label">On-chain Event History</div>
+
+            <div class="card">
+                <div class="card-header">
+                    <h2>Patient Audit Trail</h2>
+                    <span class="badge badge-orange">Immutable</span>
+                </div>
+                <div class="card-body">
+                    <div class="form-row">
+                        <div class="form-group" style="flex:1">
+                            <label>Patient ID</label>
+                            <input type="text" id="auditPatientId" placeholder="patient_001" class="input">
+                        </div>
+                        <div class="form-group" style="flex:0; align-self:flex-end">
+                            <button class="btn btn-primary" onclick="loadAudit()">Load Trail</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="auditTimeline" class="timeline mt-4">
+                <div class="empty-state">
+                    <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                        <circle cx="12" cy="12" r="10"/>
+                        <polyline points="12 6 12 12 16 14"/>
+                    </svg>
+                    <p>Enter a Patient ID to load the full audit trail</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Toast container -->
+        <div id="toastContainer" class="toast-container"></div>
+    </main>
+
+    <script src="/static/app.js"></script>
+</body>
+</html>

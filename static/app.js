@@ -1,0 +1,546 @@
+// ============================================================
+// BlockMedChain -- Frontend Logic
+// ============================================================
+
+const API = "http://127.0.0.1:5555";
+
+// ---- State ----
+let accounts = [];
+let walletAddress = null;
+
+// ---- Init ----
+document.addEventListener("DOMContentLoaded", async () => {
+    await checkConnection();
+    if (document.getElementById("databaseTable")) {
+        loadDatabase();
+    }
+    prefillRetrieveFromQuery();
+});
+
+// Pre-fill the Provider retrieve form when arriving via a
+// "View" link from the Database page (?patient_id=...&record_id=...)
+function prefillRetrieveFromQuery() {
+    const patientInput = document.getElementById("retrievePatientId");
+    const recordInput = document.getElementById("retrieveRecordId");
+    if (!patientInput || !recordInput) return;
+
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has("record_id")) return;
+
+    patientInput.value = params.get("patient_id") || "";
+    recordInput.value = params.get("record_id") || "";
+    toast("info", "Record Selected", "Fields pre-filled — click Retrieve & Decrypt to view.");
+}
+
+// ============================================================
+// Connection & Accounts
+// ============================================================
+
+async function checkConnection() {
+    try {
+        const res = await fetch(`${API}/api/status`);
+        const data = await res.json();
+
+        const dot = document.querySelector(".status-dot");
+        const text = document.querySelector(".status-text");
+
+        if (data.ganache_connected && data.contracts_deployed) {
+            dot.className = "status-dot connected";
+            text.textContent = "Ganache Connected";
+            accounts = data.accounts || [];
+            populateAccountSelects();
+        } else if (data.ganache_connected) {
+            dot.className = "status-dot disconnected";
+            text.textContent = "Contracts not deployed";
+        } else {
+            dot.className = "status-dot disconnected";
+            text.textContent = "Ganache Offline";
+        }
+    } catch {
+        const dot = document.querySelector(".status-dot");
+        const text = document.querySelector(".status-text");
+        dot.className = "status-dot disconnected";
+        text.textContent = "API Offline";
+    }
+}
+
+function populateAccountSelects() {
+    const selects = [
+        "regAccountIndex",
+        "uploadProviderIndex",
+        "accessPatientIndex",
+    ];
+    selects.forEach((id) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.innerHTML = "";
+        accounts.forEach((addr, i) => {
+            const opt = document.createElement("option");
+            opt.value = i;
+            opt.textContent = `[${i}] ${addr.slice(0, 8)}...${addr.slice(-6)}`;
+            el.appendChild(opt);
+        });
+    });
+}
+
+// ============================================================
+// MetaMask Wallet
+// ============================================================
+
+async function connectWallet() {
+    const btn = document.getElementById("walletBtn");
+    if (typeof window.ethereum === "undefined") {
+        toast("error", "MetaMask Not Found", "Install MetaMask to connect your wallet.");
+        return;
+    }
+    try {
+        const accs = await window.ethereum.request({ method: "eth_requestAccounts" });
+        walletAddress = accs[0];
+        btn.innerHTML = `
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--sage)" stroke-width="2">
+                <path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>
+            </svg>
+            ${walletAddress.slice(0, 6)}...${walletAddress.slice(-4)}
+        `;
+        btn.classList.add("btn-connected");
+        toast("success", "Wallet Connected", walletAddress);
+    } catch {
+        toast("error", "Connection Denied", "User rejected the wallet connection.");
+    }
+}
+
+// View switching is now handled by page navigation (separate URLs)
+
+// ============================================================
+// API Calls
+// ============================================================
+
+async function registerPatient() {
+    const patientId = document.getElementById("regPatientId").value.trim();
+    const name = document.getElementById("regName").value.trim();
+    const age = document.getElementById("regAge").value;
+    const gender = document.getElementById("regGender").value;
+    const accountIndex = parseInt(document.getElementById("regAccountIndex").value);
+
+    if (!patientId) {
+        toast("error", "Validation Error", "Patient ID is required.");
+        return;
+    }
+
+    const btn = event.target;
+    setLoading(btn, true);
+
+    try {
+        const res = await fetch(`${API}/register`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                patient_id: patientId,
+                metadata: { name, age: parseInt(age) || 0, gender },
+                account_index: accountIndex,
+            }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+
+        toast(
+            "success",
+            "Patient Registered",
+            `Wallet: ${data.wallet.slice(0, 10)}... | Gas: ${data.gas_used.toLocaleString()}`
+        );
+    } catch (err) {
+        toast("error", "Registration Failed", err.message);
+    } finally {
+        setLoading(btn, false);
+    }
+}
+
+async function uploadRecord() {
+    const patientId = document.getElementById("uploadPatientId").value.trim();
+    const providerIndex = parseInt(document.getElementById("uploadProviderIndex").value);
+
+    if (!patientId) {
+        toast("error", "Validation Error", "Patient ID is required.");
+        return;
+    }
+
+    const record = {
+        Name: document.getElementById("regName")?.value || "Unknown",
+        Age: parseInt(document.getElementById("regAge")?.value) || 0,
+        Gender: document.getElementById("regGender")?.value || "Unknown",
+        "Blood Type": document.getElementById("uploadBloodType").value,
+        "Medical Condition": document.getElementById("uploadCondition").value || "General Checkup",
+        "Date of Admission": document.getElementById("uploadAdmission").value || new Date().toISOString().split("T")[0],
+        Doctor: document.getElementById("uploadDoctor").value || "Unknown",
+        Hospital: document.getElementById("uploadHospital").value || "Unknown",
+        "Insurance Provider": "N/A",
+        "Billing Amount": parseFloat(document.getElementById("uploadBilling").value) || 0,
+        "Room Number": Math.floor(Math.random() * 500) + 100,
+        "Admission Type": document.getElementById("uploadAdmissionType").value,
+        "Discharge Date": document.getElementById("uploadDischarge").value || "",
+        Medication: document.getElementById("uploadMedication").value || "None",
+        "Test Results": document.getElementById("uploadTestResults").value,
+    };
+
+    const btn = event.target;
+    setLoading(btn, true);
+
+    try {
+        const res = await fetch(`${API}/upload`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                patient_id: patientId,
+                record,
+                provider_account_index: providerIndex,
+            }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+
+        toast(
+            "success",
+            "Record Uploaded",
+            `ID: ${data.record_id.slice(0, 12)}... | SS: ${data.sensitivity_score} | Gas: ${data.gas_used.toLocaleString()}`
+        );
+
+        // Auto-fill the retrieve fields
+        document.getElementById("retrievePatientId").value = patientId;
+        document.getElementById("retrieveRecordId").value = data.record_id;
+    } catch (err) {
+        toast("error", "Upload Failed", err.message);
+    } finally {
+        setLoading(btn, false);
+    }
+}
+
+async function retrieveRecord() {
+    const patientId = document.getElementById("retrievePatientId").value.trim();
+    const recordId = document.getElementById("retrieveRecordId").value.trim();
+
+    if (!patientId || !recordId) {
+        toast("error", "Validation Error", "Patient ID and Record ID are required.");
+        return;
+    }
+
+    const btn = event.target;
+    setLoading(btn, true);
+
+    try {
+        const res = await fetch(`${API}/retrieve/${patientId}/${recordId}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+
+        // Show integrity badge
+        const badgeEl = document.getElementById("integrityBadge");
+        badgeEl.innerHTML = data.integrity_verified
+            ? '<span class="badge badge-green">Integrity Verified</span>'
+            : '<span class="badge badge-red">Integrity Failed</span>';
+
+        // Render record
+        const display = document.getElementById("recordDisplay");
+        let html = '<table class="record-table">';
+        for (const [key, value] of Object.entries(data.record)) {
+            html += `<tr><td>${key}</td><td>${value}</td></tr>`;
+        }
+        html += "</table>";
+        display.innerHTML = html;
+
+        toast("success", "Record Retrieved", `Hash verified: ${data.integrity_verified}`);
+    } catch (err) {
+        toast("error", "Retrieval Failed", err.message);
+    } finally {
+        setLoading(btn, false);
+    }
+}
+
+async function grantAccess() {
+    const patientId = document.getElementById("accessPatientId").value.trim();
+    const patientIndex = parseInt(document.getElementById("accessPatientIndex").value);
+    const providerAddr = document.getElementById("accessProviderAddr").value.trim();
+
+    if (!patientId || !providerAddr) {
+        toast("error", "Validation Error", "Patient ID and Provider Address are required.");
+        return;
+    }
+
+    const btn = event.target;
+    setLoading(btn, true);
+
+    try {
+        const res = await fetch(`${API}/grant-access`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                patient_id: patientId,
+                patient_account_index: patientIndex,
+                provider_address: providerAddr,
+            }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+
+        toast("success", "Access Granted", `Provider: ${providerAddr.slice(0, 10)}... | Gas: ${data.gas_used.toLocaleString()}`);
+    } catch (err) {
+        toast("error", "Grant Failed", err.message);
+    } finally {
+        setLoading(btn, false);
+    }
+}
+
+async function revokeAccess() {
+    const patientId = document.getElementById("accessPatientId").value.trim();
+    const patientIndex = parseInt(document.getElementById("accessPatientIndex").value);
+    const providerAddr = document.getElementById("accessProviderAddr").value.trim();
+
+    if (!patientId || !providerAddr) {
+        toast("error", "Validation Error", "Patient ID and Provider Address are required.");
+        return;
+    }
+
+    const btn = event.target;
+    setLoading(btn, true);
+
+    try {
+        const res = await fetch(`${API}/revoke-access`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                patient_id: patientId,
+                patient_account_index: patientIndex,
+                provider_address: providerAddr,
+            }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+
+        toast("success", "Access Revoked", `Provider: ${providerAddr.slice(0, 10)}... | Gas: ${data.gas_used.toLocaleString()}`);
+    } catch (err) {
+        toast("error", "Revoke Failed", err.message);
+    } finally {
+        setLoading(btn, false);
+    }
+}
+
+async function loadAudit() {
+    const patientId = document.getElementById("auditPatientId").value.trim();
+    if (!patientId) {
+        toast("error", "Validation Error", "Patient ID is required.");
+        return;
+    }
+
+    try {
+        const res = await fetch(`${API}/audit/${patientId}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+
+        renderTimeline(data.audit_trail);
+        toast("info", "Audit Loaded", `${data.total_events} events found`);
+    } catch (err) {
+        toast("error", "Audit Failed", err.message);
+    }
+}
+
+// ============================================================
+// Database (off-chain data store)
+// ============================================================
+
+async function loadDatabase() {
+    const container = document.getElementById("databaseTable");
+    if (!container) return;
+
+    try {
+        const res = await fetch(`${API}/api/database`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+
+        document.getElementById("statPatients").textContent = data.total_patients;
+        document.getElementById("statRecords").textContent = data.total_records;
+        document.getElementById("statStorage").textContent = formatBytes(data.total_bytes);
+        document.getElementById("statChain").textContent = data.hash_chain_length;
+
+        if (!data.patients.length) {
+            container.innerHTML = `
+                <div class="empty-state">
+                    <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                        <ellipse cx="12" cy="5" rx="9" ry="3"/>
+                        <path d="M3 5v14a9 3 0 0018 0V5"/>
+                        <path d="M3 12a9 3 0 0018 0"/>
+                    </svg>
+                    <p>No records stored yet.</p>
+                </div>
+            `;
+            return;
+        }
+
+        let html = `
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Record ID</th>
+                        <th>Size</th>
+                        <th>Modified</th>
+                        <th>SHA-256 Hash</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+        `;
+
+        data.patients.forEach((patient) => {
+            const count = patient.record_count;
+            html += `
+                <tr class="patient-group-row">
+                    <td colspan="5">${escapeHtml(patient.patient_id)} &middot; ${count} record${count === 1 ? "" : "s"}</td>
+                </tr>
+            `;
+            if (!patient.records.length) {
+                html += `<tr><td colspan="5" style="color:var(--text-4)">No records</td></tr>`;
+            }
+            patient.records.forEach((r) => {
+                const viewUrl = `/provider?patient_id=${encodeURIComponent(patient.patient_id)}&record_id=${encodeURIComponent(r.record_id)}`;
+                html += `
+                    <tr>
+                        <td class="mono" title="${escapeHtml(r.record_id)}"><strong>${escapeHtml(r.record_id).slice(0, 16)}&hellip;</strong></td>
+                        <td>${formatBytes(r.size_bytes)}</td>
+                        <td>${new Date(r.modified * 1000).toLocaleString()}</td>
+                        <td class="mono">${r.data_hash.slice(0, 20)}&hellip;</td>
+                        <td style="text-align:right"><a class="btn btn-outline btn-sm" href="${viewUrl}">View</a></td>
+                    </tr>
+                `;
+            });
+        });
+
+        html += "</tbody></table>";
+        container.innerHTML = html;
+    } catch (err) {
+        container.innerHTML = `
+            <div class="empty-state">
+                <p>Failed to load database: ${escapeHtml(err.message)}</p>
+            </div>
+        `;
+    }
+}
+
+function formatBytes(bytes) {
+    if (!bytes) return "0 B";
+    const units = ["B", "KB", "MB", "GB"];
+    let val = bytes;
+    let i = 0;
+    while (val >= 1024 && i < units.length - 1) {
+        val /= 1024;
+        i++;
+    }
+    return `${val.toFixed(val < 10 && i > 0 ? 1 : 0)} ${units[i]}`;
+}
+
+function escapeHtml(str) {
+    const div = document.createElement("div");
+    div.textContent = str ?? "";
+    return div.innerHTML;
+}
+
+// ============================================================
+// Timeline Rendering
+// ============================================================
+
+function renderTimeline(events) {
+    const container = document.getElementById("auditTimeline");
+
+    if (!events.length) {
+        container.innerHTML = `
+            <div class="empty-state">
+                <p>No audit events found for this patient.</p>
+            </div>
+        `;
+        return;
+    }
+
+    const eventConfig = {
+        PatientRegistered: { icon: "&#x1F4CB;", dot: "dot-register", label: "Patient Registered" },
+        PatientUpdated:    { icon: "&#x270F;",  dot: "dot-register", label: "Patient Updated" },
+        RecordUploaded:    { icon: "&#x1F512;", dot: "dot-upload",   label: "Record Uploaded" },
+        AccessGranted:     { icon: "&#x2705;",  dot: "dot-grant",    label: "Access Granted" },
+        AccessRevoked:     { icon: "&#x1F6AB;", dot: "dot-revoke",   label: "Access Revoked" },
+    };
+
+    let html = "";
+    events.forEach((evt) => {
+        const cfg = eventConfig[evt.event] || { icon: "&#x26A0;", dot: "dot-register", label: evt.event };
+        const time = evt.timestamp ? new Date(evt.timestamp * 1000).toLocaleString() : "N/A";
+        const txShort = evt.tx_hash ? `${evt.tx_hash.slice(0, 14)}...` : "";
+
+        let details = "";
+        if (evt.wallet) details += `<div class="timeline-meta-item">Wallet: <span>${evt.wallet.slice(0, 10)}...</span></div>`;
+        if (evt.provider) details += `<div class="timeline-meta-item">Provider: <span>${evt.provider.slice(0, 10)}...</span></div>`;
+        if (evt.dataHash) details += `<div class="timeline-meta-item">Hash: <span>${evt.dataHash.slice(0, 14)}...</span></div>`;
+        if (evt.storageRef) details += `<div class="timeline-meta-item">File: <span>${evt.storageRef.split("\\").pop()}</span></div>`;
+
+        html += `
+            <div class="timeline-item">
+                <div class="timeline-marker">
+                    <div class="timeline-dot ${cfg.dot}">${cfg.icon}</div>
+                    <div class="timeline-line"></div>
+                </div>
+                <div class="timeline-content">
+                    <div class="timeline-title">${cfg.label}</div>
+                    <div style="font-size:12px; color:var(--text-muted)">
+                        Block #${evt.block} &middot; ${time}
+                    </div>
+                    <div class="timeline-meta">
+                        ${details}
+                        <div class="timeline-meta-item">Tx: <span>${txShort}</span></div>
+                    </div>
+                </div>
+            </div>
+        `;
+    });
+
+    container.innerHTML = html;
+}
+
+// ============================================================
+// Toast Notifications
+// ============================================================
+
+function toast(type, title, message) {
+    const container = document.getElementById("toastContainer");
+
+    const icons = {
+        success: `<svg class="toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`,
+        error: `<svg class="toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>`,
+        info: `<svg class="toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>`,
+    };
+
+    const el = document.createElement("div");
+    el.className = `toast toast-${type}`;
+    el.innerHTML = `
+        ${icons[type] || icons.info}
+        <div class="toast-body">
+            <div class="toast-title">${title}</div>
+            <div class="toast-message">${message}</div>
+        </div>
+    `;
+
+    container.appendChild(el);
+
+    setTimeout(() => {
+        el.classList.add("removing");
+        setTimeout(() => el.remove(), 300);
+    }, 4000);
+}
+
+// ============================================================
+// Helpers
+// ============================================================
+
+function setLoading(btn, loading) {
+    if (loading) {
+        btn.dataset.originalText = btn.innerHTML;
+        btn.innerHTML = '<span class="spinner"></span> Processing...';
+        btn.disabled = true;
+    } else {
+        btn.innerHTML = btn.dataset.originalText || btn.innerHTML;
+        btn.disabled = false;
+    }
+}

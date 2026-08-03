@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% set active_page = "patient" %}
+
+{% block title %}Patient -- BlockMedChain{% endblock %}
+{% block heading %}Patient Dashboard{% endblock %}
+
+{% block content %}
+<section class="view active" id="view-patient">
+    <div class="section-label">Registration & Records</div>
+
+    <div class="grid grid-2">
+        <!-- Register -->
+        <div class="card">
+            <div class="card-header">
+                <h2>Register Patient</h2>
+                <span class="badge badge-blue">On-chain</span>
+            </div>
+            <div class="card-body">
+                <div class="form-group">
+                    <label>Patient ID</label>
+                    <input type="text" id="regPatientId" placeholder="e.g. patient_001" class="input">
+                </div>
+                <div class="form-group">
+                    <label>Wallet Account</label>
+                    <select id="regAccountIndex" class="input"></select>
+                </div>
+                <div class="form-group">
+                    <label>Full Name</label>
+                    <input type="text" id="regName" placeholder="Bobby Jackson" class="input">
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Age</label>
+                        <input type="number" id="regAge" placeholder="30" class="input">
+                    </div>
+                    <div class="form-group">
+                        <label>Gender</label>
+                        <select id="regGender" class="input">
+                            <option value="Male">Male</option>
+                            <option value="Female">Female</option>
+                            <option value="Other">Other</option>
+                        </select>
+                    </div>
+                </div>
+                <button class="btn btn-primary btn-full" onclick="registerPatient()">
+                    Register on Blockchain
+                </button>
+            </div>
+        </div>
+
+        <!-- Upload Record -->
+        <div class="card">
+            <div class="card-header">
+                <h2>Upload EHR Record</h2>
+                <span class="badge badge-green">AHE-DHA Encrypted</span>
+            </div>
+            <div class="card-body">
+                <div class="form-group">
+                    <label>Patient ID</label>
+                    <input type="text" id="uploadPatientId" placeholder="patient_001" class="input">
+                </div>
+                <div class="form-group">
+                    <label>Provider Account</label>
+                    <select id="uploadProviderIndex" class="input"></select>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Medical Condition</label>
+                        <input type="text" id="uploadCondition" placeholder="e.g. Diabetes" class="input">
+                    </div>
+                    <div class="form-group">
+                        <label>Blood Type</label>
+                        <select id="uploadBloodType" class="input">
+                            <option>A+</option><option>A-</option>
+                            <option>B+</option><option>B-</option>
+                            <option>AB+</option><option>AB-</option>
+                            <option>O+</option><option>O-</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Medication</label>
+                        <input type="text" id="uploadMedication" placeholder="Paracetamol" class="input">
+                    </div>
+                    <div class="form-group">
+                        <label>Test Results</label>
+                        <select id="uploadTestResults" class="input">
+                            <option>Normal</option>
+                            <option>Abnormal</option>
+                            <option>Inconclusive</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Doctor</label>
+                        <input type="text" id="uploadDoctor" placeholder="Dr. Matthew Smith" class="input">
+                    </div>
+                    <div class="form-group">
+                        <label>Hospital</label>
+                        <input type="text" id="uploadHospital" placeholder="City General" class="input">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Admission Date</label>
+                        <input type="date" id="uploadAdmission" class="input">
+                    </div>
+                    <div class="form-group">
+                        <label>Discharge Date</label>
+                        <input type="date" id="uploadDischarge" class="input">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Admission Type</label>
+                        <select id="uploadAdmissionType" class="input">
+                            <option>Elective</option>
+                            <option>Urgent</option>
+                            <option>Emergency</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Billing Amount (&#8377;)</label>
+                        <input type="number" id="uploadBilling" placeholder="18856.28" class="input" step="0.01">
+                    </div>
+                </div>
+                <button class="btn btn-primary btn-full" onclick="uploadRecord()">
+                    Encrypt &amp; Upload
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Access Control -->
+    <div class="section-label" style="margin-top:32px">Access Control</div>
+    <div class="card">
+        <div class="card-header">
+            <h2>Grant or Revoke Provider Access</h2>
+            <span class="badge badge-purple">Smart Contract</span>
+        </div>
+        <div class="card-body">
+            <div class="form-row-3">
+                <div class="form-group">
+                    <label>Patient ID</label>
+                    <input type="text" id="accessPatientId" placeholder="patient_001" class="input">
+                </div>
+                <div class="form-group">
+                    <label>Patient Account</label>
+                    <select id="accessPatientIndex" class="input"></select>
+                </div>
+                <div class="form-group">
+                    <label>Provider Address</label>
+                    <input type="text" id="accessProviderAddr" placeholder="0x..." class="input">
+                </div>
+            </div>
+            <div class="btn-group">
+                <button class="btn btn-success" onclick="grantAccess()">Grant Access</button>
+                <button class="btn btn-danger" onclick="revokeAccess()">Revoke Access</button>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}

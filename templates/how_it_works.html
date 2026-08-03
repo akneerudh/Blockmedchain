@@ -1,0 +1,314 @@
+{% extends "base.html" %}
+{% set active_page = "how" %}
+
+{% block title %}How It Works -- BlockMedChain{% endblock %}
+{% block heading %}How It Works{% endblock %}
+
+{% block content %}
+<section class="view active" id="view-how">
+
+    <!-- ============ System Overview ============ -->
+    <div class="section-label">System Overview</div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2>What is BlockMedChain?</h2>
+            <span class="badge badge-blue">Architecture</span>
+        </div>
+        <div class="card-body prose">
+            <p>
+                BlockMedChain is a patient-controlled electronic health record (EHR) system.
+                Medical records never touch the blockchain in readable form &mdash; they are encrypted
+                with the <strong>AHE-DHA</strong> scheme (Adaptive Hybrid Encryption with Dynamic Hash
+                Anchoring) and stored off-chain. Only a tamper-evident <strong>SHA-256 fingerprint</strong>
+                of each encrypted file is written to Ethereum smart contracts, so anyone can verify a
+                record hasn't been altered, but no one can read it without the patient's key.
+            </p>
+            <div class="flow-diagram">
+                <span class="flow-node">&#x1F4DD; Browser Form</span>
+                <span class="flow-arrow">&rarr;</span>
+                <span class="flow-node">&#x1F310; Flask API</span>
+                <span class="flow-arrow">&rarr;</span>
+                <span class="flow-node">&#x1F510; AHE-DHA Engine</span>
+                <span class="flow-arrow">&rarr;</span>
+                <span class="flow-node">&#x1F4C1; Off-chain Store</span>
+                <span class="flow-arrow">+</span>
+                <span class="flow-node">&#x26D3; Ethereum Contracts</span>
+            </div>
+            <p style="margin-bottom:0">
+                Three smart contracts run on the chain: <strong>PatientRegistry</strong> (who is registered),
+                <strong>EHRStorage</strong> (record fingerprints), and <strong>AccessControl</strong>
+                (which providers a patient has granted access to). Every action they perform is logged
+                as an immutable event &mdash; that is what the Audit Trail page reads.
+            </p>
+        </div>
+    </div>
+
+    <!-- ============ Prerequisites ============ -->
+    <div class="section-label" style="margin-top:32px">Prerequisites</div>
+
+    <div class="grid grid-2">
+        <div class="card">
+            <div class="card-header">
+                <h2>What You Need</h2>
+                <span class="badge badge-blue">Checklist</span>
+            </div>
+            <div class="card-body">
+                <ul class="check-list">
+                    <li><strong>Python 3.9+</strong> &mdash; runs the Flask backend and the AHE-DHA encryption engine</li>
+                    <li><strong>Node.js 16+</strong> &mdash; needed for Truffle, the smart-contract toolchain</li>
+                    <li><strong>Ganache</strong> &mdash; a personal Ethereum blockchain, listening on port <span class="mono-inline">7545</span></li>
+                    <li><strong>Truffle</strong> &mdash; compiles and deploys the three Solidity contracts</li>
+                    <li><strong>Python packages</strong> &mdash; Flask, Web3.py, and the <span class="mono-inline">cryptography</span> library</li>
+                    <li><strong>MetaMask</strong> <em>(optional)</em> &mdash; only needed if you want to use the Connect Wallet button</li>
+                </ul>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h2>Getting It Running</h2>
+                <span class="badge badge-green">5 Steps</span>
+            </div>
+            <div class="card-body">
+                <div class="step-item">
+                    <div class="step-num">1</div>
+                    <div class="step-body">
+                        <div class="step-title">Install Python dependencies</div>
+                        <div class="formula">pip install flask web3 cryptography</div>
+                    </div>
+                </div>
+                <div class="step-item">
+                    <div class="step-num">2</div>
+                    <div class="step-body">
+                        <div class="step-title">Start Ganache</div>
+                        <p class="step-desc">Launch Ganache with default settings so a local blockchain is running on port 7545 with ten funded test accounts.</p>
+                    </div>
+                </div>
+                <div class="step-item">
+                    <div class="step-num">3</div>
+                    <div class="step-body">
+                        <div class="step-title">Deploy the smart contracts</div>
+                        <div class="formula">truffle migrate --reset</div>
+                    </div>
+                </div>
+                <div class="step-item">
+                    <div class="step-num">4</div>
+                    <div class="step-body">
+                        <div class="step-title">Start the backend</div>
+                        <div class="formula">python app.py</div>
+                    </div>
+                </div>
+                <div class="step-item">
+                    <div class="step-num">5</div>
+                    <div class="step-body">
+                        <div class="step-title">Open the dashboard</div>
+                        <p class="step-desc">
+                            Visit <span class="mono-inline">http://127.0.0.1:5555</span> in your browser. The status
+                            indicator at the bottom of the sidebar turns green when Ganache is connected and the
+                            contracts are deployed &mdash; you're ready to register your first patient.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ The Data Journey ============ -->
+    <div class="section-label" style="margin-top:32px">What Happens When You Submit The Form</div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2>The Journey of a Medical Record</h2>
+            <span class="badge badge-green">Step by Step</span>
+        </div>
+        <div class="card-body">
+
+            <div class="step-item">
+                <div class="step-num">1</div>
+                <div class="step-body">
+                    <div class="step-title">You fill in the form <span class="badge badge-blue">Browser</span></div>
+                    <p class="step-desc">
+                        On the Patient page you enter a Patient ID, demographics, and the medical details
+                        (condition, medication, doctor, billing, and so on). Clicking the button sends this
+                        data as JSON to the Flask backend &mdash; nothing is stored yet.
+                    </p>
+                </div>
+            </div>
+
+            <div class="step-item">
+                <div class="step-num">2</div>
+                <div class="step-body">
+                    <div class="step-title">Your personal keys are prepared <span class="badge badge-purple">RSA-2048</span></div>
+                    <p class="step-desc">
+                        The first time a Patient ID is seen, the system generates an RSA-2048 key pair for
+                        that patient. The <strong>public key</strong> can lock data; only the matching
+                        <strong>private key</strong> can unlock it. This is what makes the records
+                        patient-owned &mdash; without the private key, the data stays sealed.
+                    </p>
+                </div>
+            </div>
+
+            <div class="step-item">
+                <div class="step-num">3</div>
+                <div class="step-body">
+                    <div class="step-title">The record is scored for sensitivity <span class="badge badge-orange">SS Score</span></div>
+                    <p class="step-desc">
+                        Every field carries a sensitivity weight &mdash; <em>Medical Condition</em> and
+                        <em>Test Results</em> are the most sensitive (1.0), <em>Room Number</em> or
+                        <em>Gender</em> the least (0.2). The average becomes the record's Sensitivity
+                        Score (SS), a number between 0 and 1 that later influences access decisions.
+                    </p>
+                </div>
+            </div>
+
+            <div class="step-item">
+                <div class="step-num">4</div>
+                <div class="step-body">
+                    <div class="step-title">The record is encrypted <span class="badge badge-green">AES-256-GCM</span></div>
+                    <p class="step-desc">
+                        A brand-new random 256-bit AES key (the <strong>session key</strong>) is generated
+                        for this one upload and used to encrypt the whole record. Because every upload gets
+                        a fresh key, breaking one record would never expose any other.
+                    </p>
+                </div>
+            </div>
+
+            <div class="step-item">
+                <div class="step-num">5</div>
+                <div class="step-body">
+                    <div class="step-title">The session key is sealed <span class="badge badge-purple">Hybrid Encryption</span></div>
+                    <p class="step-desc">
+                        The AES session key itself is then encrypted with the patient's RSA public key.
+                        The result &mdash; ciphertext plus the sealed key &mdash; is bundled into an
+                        <strong>envelope</strong>. Only the patient's private key can open the envelope,
+                        recover the session key, and decrypt the record.
+                    </p>
+                </div>
+            </div>
+
+            <div class="step-item">
+                <div class="step-num">6</div>
+                <div class="step-body">
+                    <div class="step-title">A hash anchor is chained <span class="badge badge-orange">SHA-256 Chain</span></div>
+                    <p class="step-desc">
+                        The ciphertext is hashed and linked to the previous record's hash together with a
+                        timestamp, forming a growing chain of anchors (the "Dynamic Hash Anchoring" part).
+                        Changing any old record would break every link after it &mdash; the same idea that
+                        makes a blockchain tamper-evident.
+                    </p>
+                </div>
+            </div>
+
+            <div class="step-item">
+                <div class="step-num">7</div>
+                <div class="step-body">
+                    <div class="step-title">Stored off-chain, fingerprinted on-chain <span class="badge badge-blue">Ethereum</span></div>
+                    <p class="step-desc">
+                        The encrypted envelope is saved as a file in the off-chain store (visible on the
+                        Database page). Its SHA-256 fingerprint is written to the <strong>EHRStorage</strong>
+                        smart contract in an Ethereum transaction &mdash; you get back a record ID, the
+                        transaction hash, and the gas used.
+                    </p>
+                </div>
+            </div>
+
+            <div class="step-item">
+                <div class="step-num">8</div>
+                <div class="step-body">
+                    <div class="step-title">Retrieval verifies before it decrypts <span class="badge badge-green">Integrity Check</span></div>
+                    <p class="step-desc">
+                        When a provider retrieves a record, the system first re-hashes the stored file and
+                        compares it with the fingerprint on the blockchain. Only if they match is the record
+                        marked <strong>Integrity Verified</strong>; then the RSA private key unseals the
+                        session key and the record is decrypted for display.
+                    </p>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- ============ The Algorithm ============ -->
+    <div class="section-label" style="margin-top:32px">The AHE-DHA Algorithm In Brief</div>
+
+    <div class="grid grid-2">
+        <div class="card">
+            <div class="card-header">
+                <h2>Adaptive Hybrid Encryption</h2>
+                <span class="badge badge-green">AES + RSA</span>
+            </div>
+            <div class="card-body prose">
+                <p>
+                    Symmetric encryption (AES) is fast but both sides must share the key; asymmetric
+                    encryption (RSA) solves key sharing but is slow for large data. AHE-DHA combines
+                    them: the heavy lifting is done by a one-time <strong>AES-256-GCM</strong> session
+                    key, and that small key is then wrapped with <strong>RSA-2048</strong>.
+                </p>
+                <p style="margin-bottom:0">
+                    GCM mode also authenticates the ciphertext &mdash; if even one byte is modified,
+                    decryption fails outright instead of silently returning garbage.
+                </p>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h2>Dynamic Hash Anchoring</h2>
+                <span class="badge badge-orange">Time-Chained</span>
+            </div>
+            <div class="card-body prose">
+                <p>
+                    Each encrypted record is anchored into an append-only hash chain. Every anchor mixes
+                    the previous anchor, the current timestamp, and the new ciphertext's hash:
+                </p>
+                <div class="formula">anchor = SHA-256( previous_anchor &#x2016; timestamp &#x2016; data_hash )</div>
+                <p style="margin-bottom:0">
+                    Because each link depends on the one before it, history cannot be quietly rewritten:
+                    tampering with any record invalidates the entire chain from that point onward.
+                </p>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h2>Sensitivity Scoring</h2>
+                <span class="badge badge-blue">Adaptive</span>
+            </div>
+            <div class="card-body prose">
+                <p>
+                    The "adaptive" part: not all medical data is equally private. Each field has a weight
+                    from 0.2 (room number) to 1.0 (medical condition, test results), and a record's score
+                    is the average over its filled fields:
+                </p>
+                <div class="formula">SS = &Sigma; field_weight / field_count &nbsp;&isin;&nbsp; [0, 1]</div>
+                <p style="margin-bottom:0">
+                    A higher score marks the record as more sensitive, which makes it harder to access
+                    under the access-decision rule on the right.
+                </p>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h2>Access Decision Weights</h2>
+                <span class="badge badge-purple">Role + Regulation</span>
+            </div>
+            <div class="card-body prose">
+                <p>
+                    When someone requests a record, a composite weight balances three factors: how
+                    sensitive the data is, how trusted the requester's role is (patient 1.0, doctor 0.8,
+                    nurse 0.6, researcher 0.4), and how strict the governing regulation is (HIPAA, GDPR):
+                </p>
+                <div class="formula">W = 0.40&middot;(1 &minus; SS) + 0.35&middot;role + 0.25&middot;regulation</div>
+                <p style="margin-bottom:0">
+                    Access is recommended only when <strong>W &ge; 0.5</strong> &mdash; and on top of this,
+                    the patient's explicit on-chain grant via the <strong>AccessControl</strong> contract
+                    always has the final say.
+                </p>
+            </div>
+        </div>
+    </div>
+
+</section>
+{% endblock %}

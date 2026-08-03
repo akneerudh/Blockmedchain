@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% set active_page = "database" %}
+
+{% block title %}Database -- BlockMedChain{% endblock %}
+{% block heading %}Database{% endblock %}
+
+{% block content %}
+<section class="view active" id="view-database">
+    <div class="section-label">Off-chain Data Store</div>
+
+    <div class="grid grid-4 mb-4">
+        <div class="stat-card">
+            <div class="stat-label">Patients</div>
+            <div class="stat-value" id="statPatients">&mdash;</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Records</div>
+            <div class="stat-value" id="statRecords">&mdash;</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Storage Used</div>
+            <div class="stat-value" id="statStorage">&mdash;</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">Hash Chain Length</div>
+            <div class="stat-value" id="statChain">&mdash;</div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2>Stored Records</h2>
+            <div class="btn-group">
+                <span class="badge badge-blue">AHE-DHA Encrypted</span>
+                <button class="btn btn-outline btn-sm" onclick="loadDatabase()">Refresh</button>
+            </div>
+        </div>
+        <div class="card-body">
+            <div id="databaseTable">
+                <div class="empty-state">
+                    <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                        <ellipse cx="12" cy="5" rx="9" ry="3"/>
+                        <path d="M3 5v14a9 3 0 0018 0V5"/>
+                        <path d="M3 12a9 3 0 0018 0"/>
+                    </svg>
+                    <p>Loading off-chain data store&hellip;</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}

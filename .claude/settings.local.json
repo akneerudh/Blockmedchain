@@ -1,0 +1,29 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(D:/BlockMedChain/venv/Scripts/pip.exe install:*)",
+      "Bash(D:/BlockMedChain/venv/Scripts/pip.exe list:*)",
+      "Bash(D:/BlockMedChain/venv/Scripts/python.exe -c \"import pandas as pd; df = pd.read_csv\\(open\\(''D:/BlockMedChain/healthcare_dataset.csv'', ''r'', encoding=''utf-8''\\)\\); print\\(df.columns.tolist\\(\\)\\); print\\(''---''\\); print\\(df.head\\(2\\).to_string\\(\\)\\); print\\(''---''\\); print\\(df.shape\\)\")",
+      "Bash(curl -s -X POST http://127.0.0.1:5555/grant-access -H \"Content-Type: application/json\" -d '{:*)",
+      "Bash(venv/Scripts/python.exe -m json.tool)",
+      "Bash(pkill -f \"python.exe app.py\")",
+      "Bash(python -c \":*)",
+      "WebSearch",
+      "WebFetch(domain:www.anthropic.com)",
+      "Bash(venv/Scripts/python.exe --version)",
+      "mcp__plugin_design_figma__get_metadata",
+      "Bash(grep -oE 'id=\"[0-9]+:[0-9]+\" name=\"[^\"]{3,40}\"' \"C:\\\\Users\\\\Anirudh\\\\.claude\\\\projects\\\\D--BlockMedChain\\\\fd6b0111-2df0-4e95-bb40-b85756722e9a\\\\tool-results\\\\mcp-plugin_design_figma-get_metadata-1776805800684.txt\")",
+      "Bash(grep -oE 'id=\"[0-9]+:[0-9]+\" name=\"[^\"]{5,50}\" x=' \"C:\\\\Users\\\\Anirudh\\\\.claude\\\\projects\\\\D--BlockMedChain\\\\fd6b0111-2df0-4e95-bb40-b85756722e9a\\\\tool-results\\\\mcp-plugin_design_figma-get_metadata-1776805800684.txt\")",
+      "mcp__plugin_design_figma__get_design_context",
+      "mcp__plugin_design_figma__get_screenshot",
+      "Bash(grep -oP 'frame id=\\\\\\\\\"[0-9]+:[0-9]+\\\\\\\\\" name=\\\\\\\\\"[A-Z][^\\\\\\\\\\\\\\\\]{3,40}\\\\\\\\\"' \"C:\\\\Users\\\\Anirudh\\\\.claude\\\\projects\\\\D--BlockMedChain\\\\fd6b0111-2df0-4e95-bb40-b85756722e9a\\\\tool-results\\\\mcp-plugin_design_figma-get_metadata-1776805800684.txt\")",
+      "PowerShell(Stop-Process -Id 22328 -Force -Confirm:$false)",
+      "PowerShell(Get-NetTCPConnection -LocalPort 5555 -ErrorAction SilentlyContinue)",
+      "PowerShell(try { Stop-Process -Id 22328 -Force -ErrorAction Stop } catch { Write-Output \"stop failed: $_\" }; Start-Sleep -Milliseconds 500; $conn = Get-NetTCPConnection -LocalPort 5555 -State Listen -ErrorAction SilentlyContinue; if \\($null -eq $conn\\) { Write-Output \"port 5555 free\" } else { Write-Output \"still in use by PID $\\($conn[0].OwningProcess\\)\" })",
+      "PowerShell(git -C D:\\\\BlockMedChain init; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\pip.exe freeze | Out-File -FilePath D:\\\\BlockMedChain\\\\requirements.txt -Encoding utf8; \\(Get-Content D:\\\\BlockMedChain\\\\requirements.txt | Measure-Object -Line\\).Lines)",
+      "PowerShell(git -C D:\\\\BlockMedChain add -An --dry-run . 2>$null | Measure-Object -Line | Select-Object -ExpandProperty Lines; git -C D:\\\\BlockMedChain status --porcelain --untracked-files=all | ForEach-Object { \\($_ -split '/'\\)[0] } | Group-Object | Sort-Object Count -Descending | Select-Object Count, Name -First 15)",
+      "PowerShell(git -C D:\\\\BlockMedChain add .)",
+      "PowerShell(git -C D:\\\\BlockMedChain status --porcelain)"
+    ]
+  }
+}

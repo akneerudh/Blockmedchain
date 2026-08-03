@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BlockMedChain — Secure Health Records on Blockchain</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:wght@300;400;500;600;700&family=Azeret+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --teal-deep: #0D4F4F; --teal: #147A7A; --teal-light: #E4F0EF;
+  --sienna: #C45D3E; --sienna-light: #FCEEE9;
+  --sage: #5F8A72; --sage-light: #EAF2EC;
+  --cream: #F6F1EA; --paper: #fff;
+  --ink: #1A1A1A; --ink-sec: #4A4A4A; --ink-muted: #8C8C8C; --ink-faint: #D4CFCA;
+  --serif: 'DM Serif Display', Georgia, serif;
+  --sans: 'DM Sans', system-ui, sans-serif;
+  --mono: 'Azeret Mono', monospace;
+}
+html { scroll-behavior: smooth; }
+body { font-family: var(--sans); background: var(--paper); color: var(--ink); overflow-x: hidden; -webkit-font-smoothing: antialiased; }
+
+/* NAV */
+nav {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+  display: flex; align-items: center; justify-content: space-between;
+  height: 60px; padding: 0 48px;
+  background: rgba(255,255,255,.92); backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(0,0,0,.07);
+}
+.nav-logo { font-family: var(--serif); font-size: 20px; color: var(--teal-deep); text-decoration: none; }
+.nav-logo span { color: var(--sienna); }
+.nav-links { display: flex; align-items: center; gap: 4px; }
+.nav-link { font-size: 14px; font-weight: 500; color: var(--ink-sec); padding: 7px 14px; border-radius: 999px; text-decoration: none; transition: background .12s; }
+.nav-link:hover { background: var(--cream); }
+.nav-cta { background: var(--teal-deep); color: #fff; font-size: 14px; font-weight: 600; padding: 8px 22px; border-radius: 999px; text-decoration: none; transition: opacity .12s; }
+.nav-cta:hover { opacity: .85; }
+
+/* HERO */
+.hero { position: relative; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 100px 24px 0; overflow: hidden; }
+.hero-badge { display: inline-flex; align-items: center; gap: 6px; background: var(--teal-light); color: var(--teal-deep); font-size: 12px; font-weight: 600; padding: 5px 14px; border-radius: 999px; margin-bottom: 24px; }
+.hero-badge::before { content:''; width: 6px; height: 6px; border-radius: 50%; background: var(--teal); }
+.hero h1 { font-family: var(--serif); font-size: clamp(36px, 6.5vw, 76px); text-align: center; color: var(--ink); line-height: 1.08; letter-spacing: -.02em; max-width: 800px; font-weight: 400; }
+.hero-sub { font-size: 17px; color: var(--ink-muted); text-align: center; margin-top: 18px; max-width: 440px; line-height: 1.65; }
+.hero-actions { display: flex; gap: 10px; margin-top: 28px; flex-wrap: wrap; justify-content: center; }
+.btn-hero { display: inline-flex; align-items: center; gap: 8px; padding: 12px 26px; border-radius: 999px; font-size: 15px; font-weight: 600; text-decoration: none; border: none; cursor: pointer; font-family: var(--sans); }
+.btn-dark { background: var(--ink); color: #fff; }
+.btn-outline { background: transparent; color: var(--ink); border: 1.5px solid rgba(0,0,0,.18); }
+.btn-outline:hover { background: var(--cream); }
+canvas#wave { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; }
+.hero > :not(canvas) { position: relative; z-index: 1; }
+
+/* TRUST */
+.trust { padding: 40px 48px 56px; text-align: center; border-bottom: 1px solid rgba(0,0,0,.06); }
+.trust-label { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-muted); font-weight: 600; margin-bottom: 20px; }
+.trust-logos { display: flex; align-items: center; justify-content: center; gap: 44px; flex-wrap: wrap; }
+.trust-item { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--ink-muted); opacity: .5; }
+
+/* FEATURES */
+.feature { display: grid; grid-template-columns: 1fr 1fr; min-height: 500px; }
+.feature:nth-child(even) .feat-visual { order: -1; }
+.feat-copy { display: flex; flex-direction: column; justify-content: center; padding: 72px 64px; }
+.feat-overline { font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--sienna); margin-bottom: 14px; }
+.feat-copy h2 { font-family: var(--serif); font-size: clamp(26px, 3.2vw, 42px); line-height: 1.1; letter-spacing: -.015em; color: var(--ink); margin-bottom: 16px; font-weight: 400; }
+.feat-copy p { font-size: 15px; color: var(--ink-sec); line-height: 1.7; max-width: 400px; }
+.feat-points { margin-top: 24px; display: flex; flex-direction: column; gap: 10px; }
+.feat-point { display: flex; align-items: flex-start; gap: 9px; font-size: 14px; color: var(--ink-sec); }
+.feat-point i { margin-top: 2px; color: var(--teal); flex-shrink: 0; }
+.feat-visual { display: flex; align-items: center; justify-content: center; padding: 56px 40px; }
+.fv-teal { background: var(--teal-deep); }
+.fv-cream { background: var(--cream); }
+.fv-sienna { background: var(--sienna-light); }
+.fv-dark { background: #111; }
+
+/* Visual mock cards */
+.fcard { background: rgba(255,255,255,.10); border: 1px solid rgba(255,255,255,.14); border-radius: 12px; padding: 18px 20px; width:100%; max-width:320px; }
+.fcard-row { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid rgba(255,255,255,.08); }
+.fcard-row:last-child { border-bottom: none; }
+.fdot { width:32px; height:32px; border-radius:50%; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+.fpill { display:inline-flex; align-items:center; gap:4px; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:600; }
+
+.fcard-light { background: rgba(0,0,0,.04); border: 1px solid rgba(0,0,0,.08); border-radius: 12px; padding: 18px 20px; width:100%; max-width:320px; }
+.fcard-light-row { display:flex; align-items:center; gap:12px; padding:9px 0; border-bottom:1px solid rgba(0,0,0,.07); }
+.fcard-light-row:last-child { border-bottom: none; }
+
+.flow-wrap { display:flex; flex-direction:column; gap:8px; width:100%; max-width:300px; }
+.flow-node { border-radius:8px; padding:11px 14px; display:flex; align-items:center; gap:10px; }
+.flow-arrow { display:flex; justify-content:center; color:var(--ink-muted); font-size:12px; }
+
+.tl-wrap { display:flex; flex-direction:column; width:100%; max-width:300px; }
+.tl-row { display:flex; gap:12px; padding-bottom:18px; position:relative; }
+.tl-row:not(:last-child)::after { content:''; position:absolute; left:8px; top:18px; width:2px; bottom:0; background:rgba(255,255,255,.12); }
+.tl-dot { width:18px; height:18px; border-radius:50%; flex-shrink:0; }
+.tl-name { font-family:var(--mono); font-size:12px; font-weight:700; color:#fff; }
+.tl-detail { font-size:11px; color:rgba(255,255,255,.45); margin-top:1px; }
+
+/* HOW IT WORKS */
+.how { padding: 90px 48px; background: var(--paper); }
+.how-hd { text-align:center; margin-bottom:52px; }
+.how-overline { font-size:11px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--sienna); margin-bottom:12px; }
+.how-hd h2 { font-family:var(--serif); font-size:clamp(28px,3.8vw,50px); color:var(--ink); letter-spacing:-.02em; margin-bottom:12px; font-weight:400; }
+.how-hd p { font-size:15px; color:var(--ink-muted); max-width:460px; margin:0 auto; line-height:1.65; }
+.how-tabs { display:flex; justify-content:center; gap:8px; margin-bottom:28px; flex-wrap:wrap; }
+.how-tab { padding:7px 18px; border-radius:999px; font-size:13px; font-weight:600; cursor:pointer; border:1.5px solid rgba(0,0,0,.12); background:transparent; color:var(--ink-sec); font-family:var(--sans); transition:all .12s; }
+.how-tab.active { background:var(--teal-deep); color:#fff; border-color:var(--teal-deep); }
+canvas#anim { display:block; width:100%; max-width:860px; height:420px; margin:0 auto; border-radius:14px; background:#0a1a1a; }
+.how-steps { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:14px; max-width:860px; margin:32px auto 0; }
+.how-step { padding:18px; border-radius:10px; border:1px solid rgba(0,0,0,.07); background:var(--cream); }
+.how-step-num { font-family:var(--mono); font-size:11px; font-weight:700; color:var(--sienna); margin-bottom:7px; }
+.how-step h4 { font-family:var(--serif); font-size:16px; color:var(--ink); margin-bottom:5px; font-weight:400; }
+.how-step p { font-size:12px; color:var(--ink-muted); line-height:1.55; }
+
+/* CTA BAND */
+.cta-band { background:var(--teal-deep); padding:80px 48px; text-align:center; }
+.cta-band h2 { font-family:var(--serif); font-size:clamp(28px,3.5vw,48px); color:#fff; margin-bottom:14px; font-weight:400; }
+.cta-band p { font-size:15px; color:rgba(255,255,255,.6); margin-bottom:28px; }
+.cta-actions { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; }
+.btn-cta-light { display:inline-flex; align-items:center; gap:8px; padding:13px 28px; border-radius:999px; font-size:15px; font-weight:600; text-decoration:none; background:#fff; color:var(--teal-deep); border:none; cursor:pointer; font-family:var(--sans); transition:opacity .12s; }
+.btn-cta-light:hover { opacity:.9; }
+.btn-cta-outline { display:inline-flex; align-items:center; gap:8px; padding:13px 28px; border-radius:999px; font-size:15px; font-weight:600; text-decoration:none; background:transparent; color:#fff; border:2px solid rgba(255,255,255,.35); cursor:pointer; font-family:var(--sans); transition:all .12s; }
+.btn-cta-outline:hover { border-color:rgba(255,255,255,.7); }
+
+/* FOOTER */
+footer { background:var(--teal-deep); border-top:1px solid rgba(255,255,255,.1); padding:36px 48px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px; }
+.footer-logo { font-family:var(--serif); font-size:20px; color:#fff; }
+.footer-logo span { color:var(--sienna); }
+.footer-links { display:flex; gap:20px; flex-wrap:wrap; }
+.footer-links a { font-size:13px; color:rgba(255,255,255,.5); text-decoration:none; }
+.footer-links a:hover { color:#fff; }
+.footer-copy { width:100%; font-size:12px; color:rgba(255,255,255,.3); margin-top:4px; }
+
+@media (max-width:860px) {
+  .feature { grid-template-columns:1fr; }
+  .feature:nth-child(even) .feat-visual { order:0; }
+  .feat-copy { padding:44px 28px; }
+  nav { padding:0 20px; }
+  .how { padding:56px 20px; }
+  footer { padding:28px 20px; }
+  .cta-band { padding:56px 24px; }
+}
+</style>
+</head>
+<body>
+
+<nav>
+  <a class="nav-logo" href="/">Block<span>Med</span>Chain</a>
+  <div class="nav-links">
+    <a class="nav-link" href="#features">Features</a>
+    <a class="nav-link" href="#how">How it works</a>
+    <a class="nav-cta" href="/patient">Open Dashboard</a>
+  </div>
+</nav>
+
+<!-- HERO -->
+<section class="hero">
+  <div class="hero-badge">AHE-DHA Encryption + Ethereum Smart Contracts</div>
+  <h1>Your health records,<br>secured by blockchain</h1>
+  <p class="hero-sub">Patient-controlled access. Tamper-proof audit trail. Zero intermediaries.</p>
+  <div class="hero-actions">
+    <a class="btn-hero btn-dark" href="/patient"><i class="fa-solid fa-shield-halved"></i> Patient Dashboard</a>
+    <a class="btn-hero btn-outline" href="/provider"><i class="fa-solid fa-stethoscope"></i> Provider View</a>
+    <a class="btn-hero btn-outline" href="#how">How it works</a>
+  </div>
+  <canvas id="wave"></canvas>
+</section>
+
+<!-- TRUST BAR -->
+<div class="trust">
+  <div class="trust-label">Built on</div>
+  <div class="trust-logos">
+    <div class="trust-item"><i class="fa-brands fa-ethereum"></i> Ethereum</div>
+    <div class="trust-item"><i class="fa-solid fa-lock"></i> AES-256-GCM</div>
+    <div class="trust-item"><i class="fa-solid fa-key"></i> RSA-2048</div>
+    <div class="trust-item"><i class="fa-solid fa-link"></i> SHA-256 Chains</div>
+    <div class="trust-item"><i class="fa-solid fa-server"></i> Flask + Web3.py</div>
+  </div>
+</div>
+
+<!-- FEATURES -->
+<div id="features">
+
+<section class="feature">
+  <div class="feat-copy">
+    <div class="feat-overline">Step 01</div>
+    <h2>Patient registration on the blockchain</h2>
+    <p>Register once. Your identity is anchored on-chain via the PatientRegistry smart contract. RSA key pairs are generated automatically — only you hold the private key.</p>
+    <div class="feat-points">
+      <div class="feat-point"><i class="fa-solid fa-circle-check"></i> Unique patient ID linked to an Ethereum wallet</div>
+      <div class="feat-point"><i class="fa-solid fa-circle-check"></i> RSA-2048 key pair generated on registration</div>
+      <div class="feat-point"><i class="fa-solid fa-circle-check"></i> Metadata hash written immutably on-chain</div>
+    </div>
+  </div>
+  <div class="feat-visual fv-teal">
+    <div class="fcard">
+      <div class="fcard-row">
+        <div class="fdot" style="background:rgba(228,240,239,.15)"><i class="fa-solid fa-user" style="color:#E4F0EF;font-size:13px"></i></div>
+        <div><div style="font-size:13px;font-weight:500;color:rgba(255,255,255,.9)">patient_001</div><div style="font-family:var(--mono);font-size:11px;color:rgba(255,255,255,.45);margin-top:1px">0x74Bc9A3F…d21C</div></div>
+        <span class="fpill" style="background:rgba(95,138,114,.25);color:#7FCF9A;margin-left:auto">On-chain</span>
+      </div>
+      <div class="fcard-row">
+        <div class="fdot" style="background:rgba(196,93,62,.2)"><i class="fa-solid fa-key" style="color:#F4A98A;font-size:12px"></i></div>
+        <div><div style="font-size:13px;font-weight:500;color:rgba(255,255,255,.9)">RSA-2048 Public Key</div><div style="font-family:var(--mono);font-size:11px;color:rgba(255,255,255,.45);margin-top:1px">-----BEGIN PUBLIC KEY-----</div></div>
+      </div>
+      <div class="fcard-row">
+        <div class="fdot" style="background:rgba(228,240,239,.1)"><i class="fa-solid fa-lock" style="color:#E4F0EF;font-size:12px"></i></div>
+        <div><div style="font-size:13px;font-weight:500;color:rgba(255,255,255,.9)">PatientRegistered event</div><div style="font-family:var(--mono);font-size:11px;color:rgba(255,255,255,.45);margin-top:1px">block #1201 · gas 157,000</div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="feature">
+  <div class="feat-visual fv-cream">
+    <div class="flow-wrap">
+      <div class="flow-node" style="background:#0D4F4F;border:1px solid #1a6060">
+        <div style="width:30px;height:30px;border-radius:6px;background:rgba(228,240,239,.15);display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="fa-solid fa-file-medical" style="color:#E4F0EF;font-size:12px"></i></div>
+        <div><div style="font-size:13px;font-weight:500;color:rgba(255,255,255,.9)">Health Record</div><div style="font-size:11px;color:rgba(255,255,255,.5);margin-top:1px">Raw JSON data</div></div>
+      </div>
+      <div class="flow-arrow"><i class="fa-solid fa-arrow-down"></i></div>
+      <div class="flow-node" style="background:#C45D3E;border:1px solid #d4703a">
+        <div style="width:30px;height:30px;border-radius:6px;background:rgba(0,0,0,.15);display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="fa-solid fa-shield-halved" style="color:#fff;font-size:12px"></i></div>
+        <div><div style="font-size:13px;font-weight:500;color:rgba(255,255,255,.9)">AHE-DHA Encrypt</div><div style="font-size:11px;color:rgba(255,255,255,.5);margin-top:1px">AES-256-GCM + RSA wrap</div></div>
+      </div>
+      <div class="flow-arrow"><i class="fa-solid fa-arrow-down"></i></div>
+      <div class="flow-node" style="background:#5F8A72;border:1px solid #6f9a82">
+        <div style="width:30px;height:30px;border-radius:6px;background:rgba(0,0,0,.15);display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="fa-solid fa-server" style="color:#fff;font-size:12px"></i></div>
+        <div><div style="font-size:13px;font-weight:500;color:rgba(255,255,255,.9)">Off-chain Storage</div><div style="font-size:11px;color:rgba(255,255,255,.5);margin-top:1px">Encrypted JSON file</div></div>
+      </div>
+      <div class="flow-arrow"><i class="fa-solid fa-arrow-down"></i></div>
+      <div class="flow-node" style="background:#0D4F4F;border:1px solid #1a6060">
+        <div style="width:30px;height:30px;border-radius:6px;background:rgba(228,240,239,.15);display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="fa-brands fa-ethereum" style="color:#E4F0EF;font-size:12px"></i></div>
+        <div><div style="font-size:13px;font-weight:500;color:rgba(255,255,255,.9)">Hash on Blockchain</div><div style="font-size:11px;color:rgba(255,255,255,.5);margin-top:1px">sha256 anchored on-chain</div></div>
+      </div>
+    </div>
+  </div>
+  <div class="feat-copy">
+    <div class="feat-overline">Step 02</div>
+    <h2>Encrypt, store, and anchor every record</h2>
+    <p>Each record gets a unique AES-256 session key wrapped with your RSA public key. The encrypted file lives off-chain — only its SHA-256 hash is written to the blockchain.</p>
+    <div class="feat-points">
+      <div class="feat-point"><i class="fa-solid fa-circle-check"></i> Sensitivity scoring adapts encryption parameters</div>
+      <div class="feat-point"><i class="fa-solid fa-circle-check"></i> One-time session key per record</div>
+      <div class="feat-point"><i class="fa-solid fa-circle-check"></i> Hash chain links records chronologically</div>
+    </div>
+  </div>
+</section>
+
+<section class="feature">
+  <div class="feat-copy">
+    <div class="feat-overline">Step 03</div>
+    <h2>You decide who sees your data</h2>
+    <p>Grant or revoke access to any provider directly through the smart contract. No administrator can override your decision. Access changes emit on-chain events instantly.</p>
+    <div class="feat-points">
+      <div class="feat-point"><i class="fa-solid fa-circle-check"></i> Patient-only grant/revoke via wallet signature</div>
+      <div class="feat-point"><i class="fa-solid fa-circle-check"></i> AccessGranted and AccessRevoked events emitted</div>
+      <div class="feat-point"><i class="fa-solid fa-circle-check"></i> Providers verified by Ethereum wallet address</div>
+    </div>
+  </div>
+  <div class="feat-visual fv-sienna">
+    <div class="fcard-light">
+      <div class="fcard-light-row">
+        <div class="fdot" style="background:var(--sage-light)"><i class="fa-solid fa-stethoscope" style="color:var(--sage);font-size:12px"></i></div>
+        <div style="flex:1"><div style="font-weight:600;font-size:13px;color:var(--ink)">Dr. Emily Chen</div><div style="font-family:var(--mono);font-size:11px;color:var(--ink-muted)">0x74Bc…9A3F</div></div>
+        <span class="fpill" style="background:var(--sage-light);color:var(--sage)">Granted</span>
+      </div>
+      <div class="fcard-light-row">
+        <div class="fdot" style="background:var(--sienna-light)"><i class="fa-solid fa-stethoscope" style="color:var(--sienna);font-size:12px"></i></div>
+        <div style="flex:1"><div style="font-weight:600;font-size:13px;color:var(--ink)">Dr. Raj Patel</div><div style="font-family:var(--mono);font-size:11px;color:var(--ink-muted)">0xA91f…12CC</div></div>
+        <span class="fpill" style="background:var(--sienna-light);color:var(--sienna)">Revoked</span>
+      </div>
+      <div style="margin-top:14px;display:flex;gap:8px">
+        <a href="/patient" style="flex:1;padding:8px 0;border-radius:999px;background:var(--sage);color:#fff;font-size:12px;font-weight:600;border:none;cursor:pointer;font-family:var(--sans);text-decoration:none;text-align:center"><i class="fa-solid fa-key" style="margin-right:4px"></i>Grant</a>
+        <button style="flex:1;padding:8px 0;border-radius:999px;background:var(--sienna-light);color:var(--sienna);font-size:12px;font-weight:600;border:2px solid var(--sienna);cursor:pointer;font-family:var(--sans)"><i class="fa-solid fa-ban" style="margin-right:4px"></i>Revoke</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="feature">
+  <div class="feat-visual fv-dark">
+    <div class="tl-wrap">
+      <div class="tl-row"><div class="tl-dot" style="background:#147A7A"></div><div><div class="tl-name">Patient Registered</div><div class="tl-detail">block #1201 · 3 hr ago</div></div></div>
+      <div class="tl-row"><div class="tl-dot" style="background:#5F8A72"></div><div><div class="tl-name">Record Uploaded</div><div class="tl-detail">gas 272,814 · sha256: a3f0…</div></div></div>
+      <div class="tl-row"><div class="tl-dot" style="background:#8B5CF6"></div><div><div class="tl-name">Access Granted</div><div class="tl-detail">Dr. Chen · 0x74Bc…</div></div></div>
+      <div class="tl-row" style="padding-bottom:0"><div class="tl-dot" style="background:#C45D3E"></div><div><div class="tl-name">Access Revoked</div><div class="tl-detail">Dr. Chen · 12 min ago</div></div></div>
+    </div>
+  </div>
+  <div class="feat-copy">
+    <div class="feat-overline">Step 04</div>
+    <h2>An immutable record of every action</h2>
+    <p>Every registration, upload, access grant and revocation is logged as an on-chain event. The audit trail is permanent, tamper-proof, and visible to the patient at any time.</p>
+    <div class="feat-points">
+      <div class="feat-point"><i class="fa-solid fa-circle-check"></i> All events stored on Ethereum — impossible to alter</div>
+      <div class="feat-point"><i class="fa-solid fa-circle-check"></i> Filterable by event type or patient ID</div>
+      <div class="feat-point"><i class="fa-solid fa-circle-check"></i> Block number and gas usage logged per event</div>
+    </div>
+  </div>
+</section>
+
+</div><!-- /features -->
+
+<!-- HOW IT WORKS -->
+<section class="how" id="how">
+  <div class="how-hd">
+    <div class="how-overline">Under the hood</div>
+    <h2>How AHE-DHA encryption<br>meets the blockchain</h2>
+    <p>A step-by-step animation of how your record travels from plaintext to tamper-proof on-chain hash.</p>
+  </div>
+  <div class="how-tabs">
+    <button class="how-tab active" onclick="setMode('encrypt',this)">Encryption Flow</button>
+    <button class="how-tab" onclick="setMode('blockchain',this)">Blockchain Anchoring</button>
+  </div>
+  <canvas id="anim"></canvas>
+  <div class="how-steps" id="how-steps"></div>
+</section>
+
+<!-- CTA BAND -->
+<section class="cta-band">
+  <h2>Ready to secure your health records?</h2>
+  <p>Open the dashboard and start managing your data on the blockchain.</p>
+  <div class="cta-actions">
+    <a class="btn-cta-light" href="/patient"><i class="fa-solid fa-user-circle"></i> Patient Dashboard</a>
+    <a class="btn-cta-outline" href="/provider"><i class="fa-solid fa-stethoscope"></i> Provider View</a>
+    <a class="btn-cta-outline" href="/audit"><i class="fa-solid fa-clipboard-list"></i> Audit Trail</a>
+    <a class="btn-cta-outline" href="/database"><i class="fa-solid fa-database"></i> Database</a>
+  </div>
+</section>
+
+<footer>
+  <div class="footer-logo">Block<span>Med</span>Chain</div>
+  <div class="footer-links">
+    <a href="/patient">Patient</a>
+    <a href="/provider">Provider</a>
+    <a href="/audit">Audit Trail</a>
+    <a href="/database">Database</a>
+    <a href="#how">How it works</a>
+  </div>
+  <div class="footer-copy">Built for academic and research purposes · AHE-DHA encryption + Ethereum smart contracts</div>
+</footer>
+
+<script>
+// ── Wave canvas ──────────────────────────────────────────────
+(function(){
+  const canvas = document.getElementById('wave');
+  const ctx = canvas.getContext('2d');
+  let t = 0, raf;
+  const waves = [
+    { amp:.144, freq:2.8, speed:.0005,   c:[[13,79,79],[20,122,122]],    y:.22 },
+    { amp:.144, freq:2.2, speed:.000375, c:[[196,93,62],[252,238,233]], y:.50 },
+    { amp:.144, freq:3.4, speed:.000667, c:[[95,138,114],[234,242,236]], y:.78 },
+  ];
+  function lerp(a,b,r){ return a.map((v,i)=>Math.round(v+(b[i]-v)*r)); }
+  function drawRibbon(w, phase){
+    const W=canvas.width, H=canvas.height, pts=240;
+    const s1=[], s2=[];
+    for(let i=0;i<=pts;i++){
+      const x=i/pts*W, angle=i/pts*Math.PI*2*w.freq+phase;
+      s1.push([x, w.y*H+Math.sin(angle)*w.amp*H]);
+      s2.push([x, w.y*H+Math.sin(angle+Math.PI)*w.amp*H]);
+    }
+    // rungs (base pairs) — opacity fakes 3-D helix rotation
+    const rungGap=Math.max(1,Math.round(pts/55));
+    ctx.lineCap='round';
+    for(let i=0;i<=pts;i+=rungGap){
+      const angle=i/pts*Math.PI*2*w.freq+phase;
+      const cosV=Math.cos(angle);
+      const alpha=0.12+Math.abs(cosV)*0.52;
+      const rc=lerp(w.c[0],w.c[1],i/pts);
+      ctx.globalAlpha=alpha;
+      ctx.strokeStyle=`rgb(${rc})`;
+      ctx.lineWidth=Math.max(1, H*0.0025*Math.abs(cosV));
+      ctx.beginPath(); ctx.moveTo(s1[i][0],s1[i][1]); ctx.lineTo(s2[i][0],s2[i][1]); ctx.stroke();
+    }
+    ctx.globalAlpha=1;
+    // strand 1
+    const g1=ctx.createLinearGradient(0,0,W,0);
+    for(let i=0;i<=8;i++){ const r=i/8; g1.addColorStop(r,`rgba(${lerp(w.c[0],w.c[1],r)},.8)`); }
+    ctx.strokeStyle=g1; ctx.lineWidth=H*0.004; ctx.lineJoin='round';
+    ctx.beginPath(); ctx.moveTo(s1[0][0],s1[0][1]);
+    for(let i=1;i<=pts;i++) ctx.lineTo(s1[i][0],s1[i][1]); ctx.stroke();
+    // strand 2 (reversed gradient so the two strands look distinct)
+    const g2=ctx.createLinearGradient(0,0,W,0);
+    for(let i=0;i<=8;i++){ const r=i/8; g2.addColorStop(r,`rgba(${lerp(w.c[1],w.c[0],r)},.8)`); }
+    ctx.strokeStyle=g2; ctx.lineWidth=H*0.004;
+    ctx.beginPath(); ctx.moveTo(s2[0][0],s2[0][1]);
+    for(let i=1;i<=pts;i++) ctx.lineTo(s2[i][0],s2[i][1]); ctx.stroke();
+  }
+  function resize(){ const dpr=devicePixelRatio||1; canvas.width=canvas.offsetWidth*dpr; canvas.height=canvas.offsetHeight*dpr; }
+  resize(); window.addEventListener('resize', resize);
+  function frame(){ ctx.clearRect(0,0,canvas.width,canvas.height); waves.forEach(w=>drawRibbon(w,t*w.speed*100)); t++; raf=requestAnimationFrame(frame); }
+  frame();
+})();
+
+// ── Explainer animation ──────────────────────────────────────
+const modeData = {
+  encrypt: {
+    steps: [
+      { num:'01', title:'Sensitivity Score', body:'Each field is weighted — diagnosis scores 1.0, age 0.3. The total drives encryption strength.' },
+      { num:'02', title:'AES-256-GCM', body:"A one-time session key encrypts the record payload with authenticated encryption." },
+      { num:'03', title:'RSA Key Wrapping', body:"The session key is encrypted with the patient's 2048-bit RSA public key." },
+      { num:'04', title:'Off-chain Storage', body:"The encrypted ciphertext is stored as a JSON file. Only its SHA-256 hash leaves the server." },
+    ],
+    nodes:[
+      { label:'Health\nRecord', icon:'EHR', color:'#147A7A' },
+      { label:'Sensitivity\nScore', icon:'SS',  color:'#5F8A72' },
+      { label:'AES-256\nGCM',   icon:'AES', color:'#C45D3E' },
+      { label:'RSA\nWrap',      icon:'RSA', color:'#8B5CF6' },
+      { label:'Off-chain\nStore', icon:'FS', color:'#147A7A' },
+    ]
+  },
+  blockchain: {
+    steps: [
+      { num:'01', title:'SHA-256 Hash', body:'The SHA-256 hash of the encrypted file is computed — a 64-character fingerprint.' },
+      { num:'02', title:'Smart Contract Call', body:'EHRStorage.uploadRecord() writes the hash and a storage reference to Ethereum.' },
+      { num:'03', title:'Hash Chain', body:'Each hash links to the previous via a time-chained SHA-256 anchor, detecting reordering.' },
+      { num:'04', title:'Integrity Verification', body:'On retrieval, the on-chain hash is compared to the off-chain file hash before decryption.' },
+    ],
+    nodes:[
+      { label:'Encrypted\nFile',  icon:'ENC', color:'#147A7A' },
+      { label:'SHA-256\nHash',    icon:'SHA', color:'#C45D3E' },
+      { label:'Hash\nChain',      icon:'HC',  color:'#5F8A72' },
+      { label:'EHRStorage\nContract', icon:'ETH', color:'#8B5CF6' },
+      { label:'Immutable\nLedger', icon:'LOG', color:'#147A7A' },
+    ]
+  }
+};
+
+let currentMode = 'encrypt', animT = 0, animRaf, particles = [];
+
+function renderSteps(mode){
+  document.getElementById('how-steps').innerHTML = modeData[mode].steps.map(s=>`
+    <div class="how-step">
+      <div class="how-step-num">STEP ${s.num}</div>
+      <h4>${s.title}</h4>
+      <p>${s.body}</p>
+    </div>`).join('');
+}
+renderSteps('encrypt');
+
+function setMode(mode, btn){
+  currentMode = mode; animT = 0; particles = [];
+  document.querySelectorAll('.how-tab').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  renderSteps(mode);
+  if(animRaf) cancelAnimationFrame(animRaf);
+  runAnim();
+}
+
+function runAnim(){
+  const canvas = document.getElementById('anim');
+  const ctx = canvas.getContext('2d');
+  const dpr = devicePixelRatio || 1;
+  function resize(){ canvas.width=canvas.offsetWidth*dpr; canvas.height=canvas.offsetHeight*dpr; ctx.scale(dpr,dpr); }
+  resize();
+
+  function frame(){
+    const cw=canvas.offsetWidth, ch=canvas.offsetHeight;
+    ctx.clearRect(0,0,cw,ch);
+    ctx.fillStyle='#0a1a1a'; ctx.fillRect(0,0,cw,ch);
+    ctx.fillStyle='rgba(228,240,239,.04)';
+    for(let x=0;x<cw;x+=30) for(let y=0;y<ch;y+=30){ ctx.beginPath(); ctx.arc(x,y,.9,0,Math.PI*2); ctx.fill(); }
+
+    const nodes=modeData[currentMode].nodes, N=nodes.length;
+    const spacing=cw/(N+1);
+    const pos=nodes.map((_,i)=>({ x:spacing*(i+1), y:ch/2 }));
+
+    for(let i=0;i<N-1;i++){
+      const a=pos[i], b=pos[i+1];
+      ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y);
+      ctx.strokeStyle='rgba(228,240,239,.08)'; ctx.lineWidth=2; ctx.setLineDash([5,8]); ctx.stroke(); ctx.setLineDash([]);
+    }
+
+    particles = particles.filter(p=>p.p<1);
+    particles.forEach(p=>{
+      p.p = Math.min(1, p.p+p.speed);
+      const e=p.p<.5?2*p.p*p.p:-1+(4-2*p.p)*p.p;
+      const ax=pos[0].x+(pos[N-1].x-pos[0].x)*e;
+      const ay=ch/2+Math.sin(e*Math.PI)*-28;
+      const g=ctx.createRadialGradient(ax,ay,0,ax,ay,9);
+      g.addColorStop(0,p.color+'ff'); g.addColorStop(1,p.color+'00');
+      ctx.beginPath(); ctx.arc(ax,ay,6,0,Math.PI*2); ctx.fillStyle=g; ctx.fill();
+      ctx.beginPath(); ctx.arc(ax,ay,2.5,0,Math.PI*2); ctx.fillStyle='#fff'; ctx.fill();
+    });
+    if(animT%20===0) particles.push({ p:0, color:nodes[Math.floor(Math.random()*N)].color, speed:.009+Math.random()*.007 });
+
+    const nodeR=32;
+    pos.forEach((p,i)=>{
+      const nd=nodes[i], pulse=1+.05*Math.sin(animT*.04+i*1.2);
+      const glow=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,nodeR*2.2*pulse);
+      glow.addColorStop(0,nd.color+'44'); glow.addColorStop(1,nd.color+'00');
+      ctx.beginPath(); ctx.arc(p.x,p.y,nodeR*2.2*pulse,0,Math.PI*2); ctx.fillStyle=glow; ctx.fill();
+      ctx.beginPath(); ctx.arc(p.x,p.y,nodeR*pulse,0,Math.PI*2);
+      ctx.fillStyle=nd.color+'22'; ctx.strokeStyle=nd.color; ctx.lineWidth=2; ctx.fill(); ctx.stroke();
+      ctx.fillStyle='#fff'; ctx.font='bold 10px monospace'; ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillText(nd.icon,p.x,p.y);
+      ctx.fillStyle='rgba(228,240,239,.75)'; ctx.font='11px sans-serif';
+      nd.label.split('\n').forEach((ln,li)=>ctx.fillText(ln,p.x,p.y+nodeR+13+li*13));
+    });
+    animT++; animRaf=requestAnimationFrame(frame);
+  }
+  frame();
+}
+runAnim();
+window.addEventListener('resize', ()=>{ if(animRaf) cancelAnimationFrame(animRaf); runAnim(); });
+</script>
+</body>
+</html>
