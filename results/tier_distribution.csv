@@ -1,0 +1,4 @@
+tier,tier_name,count,share,cipher,key_bits,key_wrap,anchor_interval
+1,LOW,0,0.0,AES-128-GCM,128,RSA-2048-OAEP,10
+2,MEDIUM,5638,0.101586,AES-256-GCM,256,RSA-2048-OAEP,5
+3,HIGH,49862,0.898414,AES-256-GCM,256,RSA-4096-OAEP,1

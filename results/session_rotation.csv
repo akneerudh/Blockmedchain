@@ -1,0 +1,6 @@
+max_records_per_session,corpus_records,sessions_needed,rsa_wraps,rsa_wraps_per_record_path,reduction_factor,is_default
+100,55500,555,555,55500,100.0,False
+500,55500,111,111,55500,500.0,False
+1000,55500,56,56,55500,991.07,True
+5000,55500,12,12,55500,4625.0,False
+10000,55500,6,6,55500,9250.0,False

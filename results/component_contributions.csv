@@ -1,0 +1,5 @@
+component,label,weight,mean_weighted,share_of_score
+F,field score,0.4,0.4,0.527701
+C,condition score,0.3,0.190615,0.251469
+R,result score,0.2,0.121973,0.160914
+V,vulnerability score,0.1,0.045417,0.059916

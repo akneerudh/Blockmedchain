@@ -1,0 +1,9 @@
+role,purpose,regulation,weight,granted_low,granted_medium,granted_high,share_low,share_medium,share_high,granted_total,share_of_corpus
+treating_doctor,treatment,HIPAA,0.86,0,5638,49862,0.0,1.0,1.0,55500,1.0
+doctor,treatment,HIPAA,0.785,0,5638,49862,0.0,1.0,1.0,55500,1.0
+nurse,treatment,HIPAA,0.71,0,5638,46737,0.0,1.0,0.937327,52375,0.943694
+pharmacist,treatment,HIPAA,0.66,0,5638,32855,0.0,1.0,0.658919,38493,0.693568
+admin,billing,HIPAA,0.385,0,0,0,0.0,0.0,0.0,0,0.0
+researcher,research,HIPAA,0.365,0,0,0,0.0,0.0,0.0,0,0.0
+researcher,research,GDPR,0.345,0,0,0,0.0,0.0,0.0,0,0.0
+intruder,unspecified,HIPAA,0.22,0,0,0,0.0,0.0,0.0,0,0.0

@@ -1,0 +1,7 @@
+records,path,rsa_ops,rsa_ops_write,rsa_ops_read,stored_key_bytes,write_seconds,read_seconds
+100,per_record,200,100,100,25600,0.003002,0.058426
+100,session_based,2,1,1,256,0.001503,0.001717
+500,per_record,1000,500,500,128000,0.017767,0.284597
+500,session_based,2,1,1,256,0.006114,0.005241
+1000,per_record,2000,1000,1000,256000,0.035987,0.520857
+1000,session_based,2,1,1,256,0.010665,0.007934
