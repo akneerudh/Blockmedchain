@@ -27,10 +27,24 @@ session_keys
     Parameter 2. Session scoped HKDF derived AES keys, width set by tier.
 anchors
     Parameter 3. Time-chained hash anchors and tamper detection.
+access
+    Parameter 4. Access weights scored against a sensitivity driven threshold.
 """
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
+from .access import (
+    ALPHA,
+    BETA,
+    GAMMA,
+    THRESHOLD_BASE,
+    THRESHOLD_SLOPE,
+    AccessError,
+    access_weight,
+    check_access,
+    evaluate_access,
+    required_threshold,
+)
 from .anchors import (
     ANCHOR_SIZE,
     GENESIS_ANCHOR,
@@ -100,4 +114,15 @@ __all__ = [
     "ciphertext_digest",
     "compute_anchor",
     "should_anchor",
+    # Parameter 4: Access Sensitivity Weights
+    "ALPHA",
+    "BETA",
+    "GAMMA",
+    "THRESHOLD_BASE",
+    "THRESHOLD_SLOPE",
+    "AccessError",
+    "access_weight",
+    "check_access",
+    "evaluate_access",
+    "required_threshold",
 ]
