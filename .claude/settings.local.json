@@ -41,7 +41,10 @@
       "PowerShell($t = Get-Content D:\\\\BlockMedChain\\\\requirements.txt -Raw; [System.IO.File]::WriteAllText\\(\"D:\\\\BlockMedChain\\\\requirements.txt\", $t, \\(New-Object System.Text.UTF8Encoding $false\\)\\); git -C D:\\\\BlockMedChain add requirements.txt; git -C D:\\\\BlockMedChain commit -q --amend --no-edit; git -C D:\\\\BlockMedChain log --oneline; git -C D:\\\\BlockMedChain status --short)",
       "PowerShell(git -C D:\\\\BlockMedChain diff)",
       "PowerShell(\"---diff---\")",
-      "PowerShell(git -C D:\\\\BlockMedChain add .claude/settings.local.json)"
+      "PowerShell(git -C D:\\\\BlockMedChain add .claude/settings.local.json)",
+      "PowerShell(& D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe D:\\\\BlockMedChain\\\\ahe_dha\\\\sensitivity.py; \"EXIT=$LASTEXITCODE\")",
+      "PowerShell(git -C D:\\\\BlockMedChain status --porcelain --untracked-files=all)",
+      "PowerShell(\"---untracked-detail---\")"
     ]
   }
 }
