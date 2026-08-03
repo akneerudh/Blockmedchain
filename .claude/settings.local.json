@@ -50,7 +50,9 @@
       "PowerShell(git -C D:\\\\BlockMedChain mv ahe_dha.py legacy_ahe_dha.py)",
       "PowerShell(Set-Location D:\\\\BlockMedChain; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe \"C:\\\\Users\\\\Anirudh\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\D--BlockMedChain\\\\67d8fa59-4715-43bd-9d1e-4a4b3344b2c6\\\\scratchpad\\\\check_imports.py\"; \"EXIT=$LASTEXITCODE\")",
       "PowerShell(Set-Location D:\\\\BlockMedChain; \"===== legacy_ahe_dha =====\"; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe legacy_ahe_dha.py; \"EXIT=$LASTEXITCODE\")",
-      "PowerShell(Set-Location D:\\\\BlockMedChain; \"===== offchain_storage =====\"; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe offchain_storage.py; \"EXIT=$LASTEXITCODE\")"
+      "PowerShell(Set-Location D:\\\\BlockMedChain; \"===== offchain_storage =====\"; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe offchain_storage.py; \"EXIT=$LASTEXITCODE\")",
+      "PowerShell(Set-Location D:\\\\BlockMedChain; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe -m ahe_dha.session_keys; \"EXIT=$LASTEXITCODE\")",
+      "PowerShell(Set-Location D:\\\\BlockMedChain; \"--- direct script execution ---\"; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe ahe_dha\\\\session_keys.py > $null; \"session_keys.py direct EXIT=$LASTEXITCODE\"; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe ahe_dha\\\\sensitivity.py > $null; \"sensitivity.py direct EXIT=$LASTEXITCODE\"; \"--- package import ---\"; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe -c \"import ahe_dha; print\\('version', ahe_dha.__version__\\); print\\('exports', len\\(ahe_dha.__all__\\)\\); s = ahe_dha.new_session\\(\\); r = {'Name':'X','Age':14,'Medical Condition':'Cancer','Test Results':'Abnormal'}; sc, t, p = ahe_dha.classify_record\\(r\\); e = s.encrypt\\('rec-1', t, b'payload'\\); print\\('tier', t, p['cipher'], 'roundtrip', s.decrypt\\(e\\) == b'payload'\\)\")"
     ]
   }
 }

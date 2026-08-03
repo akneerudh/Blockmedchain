@@ -23,10 +23,26 @@ Modules
 -------
 sensitivity
     Parameter 1. Data Sensitivity Score and encryption tier selection.
+session_keys
+    Parameter 2. Session scoped HKDF derived AES keys, width set by tier.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
+from .session_keys import (
+    DEFAULT_MAX_RECORDS,
+    DEFAULT_TTL_SECONDS,
+    Session,
+    SessionExpiredError,
+    SessionKeyError,
+    SessionMismatchError,
+    associated_data,
+    derivation_info,
+    derive_record_key,
+    new_session,
+    unwrap_session,
+    wrap_session,
+)
 from .sensitivity import (
     FIELD_WEIGHTS,
     TIER_LOW,
@@ -41,6 +57,7 @@ from .sensitivity import (
 )
 
 __all__ = [
+    # Parameter 1: Data Sensitivity Score
     "FIELD_WEIGHTS",
     "TIER_LOW",
     "TIER_MEDIUM",
@@ -51,4 +68,17 @@ __all__ = [
     "compute_sensitivity_score",
     "explain",
     "map_to_tier",
+    # Parameter 2: Session-Based Symmetric Keys
+    "DEFAULT_MAX_RECORDS",
+    "DEFAULT_TTL_SECONDS",
+    "Session",
+    "SessionExpiredError",
+    "SessionKeyError",
+    "SessionMismatchError",
+    "associated_data",
+    "derivation_info",
+    "derive_record_key",
+    "new_session",
+    "unwrap_session",
+    "wrap_session",
 ]
