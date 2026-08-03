@@ -44,7 +44,9 @@
       "PowerShell(git -C D:\\\\BlockMedChain add .claude/settings.local.json)",
       "PowerShell(& D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe D:\\\\BlockMedChain\\\\ahe_dha\\\\sensitivity.py; \"EXIT=$LASTEXITCODE\")",
       "PowerShell(git -C D:\\\\BlockMedChain status --porcelain --untracked-files=all)",
-      "PowerShell(\"---untracked-detail---\")"
+      "PowerShell(\"---untracked-detail---\")",
+      "PowerShell(git -C D:\\\\BlockMedChain status --porcelain --untracked-files=all; \"EXIT=$LASTEXITCODE\")",
+      "PowerShell(git -C D:\\\\BlockMedChain log --oneline -3)"
     ]
   }
 }
