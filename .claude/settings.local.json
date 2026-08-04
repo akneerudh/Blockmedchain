@@ -101,7 +101,18 @@
       "PowerShell(Set-Location D:\\\\BlockMedChain; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe bench_gas.py --check; \"check EXIT=$LASTEXITCODE\")",
       "PowerShell(Set-Location D:\\\\BlockMedChain; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe bench_gas.py --samples 5 > \"$env:TEMP\\\\gas_out.txt\" 2>&1; \"EXIT=$LASTEXITCODE\"; Get-Content \"$env:TEMP\\\\gas_out.txt\" | Select-Object -Skip 8)",
       "PowerShell(Set-Location D:\\\\BlockMedChain; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe plot_results.py 2>&1 | Select-String -Pattern \"OK|SKIP|FAIL|rendered\"; \"EXIT=$LASTEXITCODE\")",
-      "PowerShell(Set-Location D:\\\\BlockMedChain; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe plot_results.py 2>&1 | Select-String -Pattern \"FAIL|rendered\"; \"--- results ---\"; Get-ChildItem results -File | Select-Object -ExpandProperty Name; \"--- figures ---\"; \\(Get-ChildItem results\\\\figures -File | Measure-Object\\).Count; \"--- stray data ---\"; Get-ChildItem offchain_data -Recurse -File | ForEach-Object { $_.FullName.Replace\\(\"D:\\\\BlockMedChain\\\\\",\"\"\\) }; Get-ChildItem keys -File | Select-Object -ExpandProperty Name)"
+      "PowerShell(Set-Location D:\\\\BlockMedChain; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe plot_results.py 2>&1 | Select-String -Pattern \"FAIL|rendered\"; \"--- results ---\"; Get-ChildItem results -File | Select-Object -ExpandProperty Name; \"--- figures ---\"; \\(Get-ChildItem results\\\\figures -File | Measure-Object\\).Count; \"--- stray data ---\"; Get-ChildItem offchain_data -Recurse -File | ForEach-Object { $_.FullName.Replace\\(\"D:\\\\BlockMedChain\\\\\",\"\"\\) }; Get-ChildItem keys -File | Select-Object -ExpandProperty Name)",
+      "Skill(update-config)",
+      "Skill(update-config:*)",
+      "PowerShell($p = Get-Command pwsh -ErrorAction SilentlyContinue; if \\($p\\) { \"pwsh: $\\($p.Source\\)\" } else { \"pwsh NOT installed - hook must call powershell.exe explicitly\" }; \"PS version: $\\($PSVersionTable.PSVersion\\)\")",
+      "Bash(echo '{\"session_id\":\"test123\",\"cwd\":\"D:\\\\\\\\BlockMedChain\",\"message\":\"Claude needs your permission to use Bash\"}')",
+      "Bash(powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:/Users/Anirudh/.claude/notify-approval.ps1\")",
+      "Bash(echo \"EXIT=$?\")",
+      "PowerShell(\"WT_SESSION: $env:WT_SESSION\"; \"TERM_PROGRAM: $env:TERM_PROGRAM\"; \"TERM: $env:TERM\"; \"--- parent process chain ---\"; $p = Get-CimInstance Win32_Process -Filter \"ProcessId = $PID\"; for \\($i=0; $i -lt 5 -and $p; $i++\\) { \"  {0} \\(pid {1}\\)\" -f $p.Name, $p.ProcessId; if \\(-not $p.ParentProcessId\\) { break }; $p = Get-CimInstance Win32_Process -Filter \"ProcessId = $\\($p.ParentProcessId\\)\" -ErrorAction SilentlyContinue })",
+      "Bash(echo '{\"session_id\":\"t\",\"cwd\":\"D:\\\\\\\\BlockMedChain\",\"message\":\"Claude needs your permission to use Bash\"}')",
+      "Bash(echo \"jq EXIT=$?\")",
+      "PowerShell($p = \"C:\\\\Users\\\\Anirudh\\\\.claude\\\\settings.json\"; try { $j = Get-Content $p -Raw | ConvertFrom-Json; \"settings.json parses OK\" } catch { \"PARSE FAILED: $\\($_.Exception.Message\\)\"; exit 1 }; \"--- Notification hook ---\"; $h = $j.hooks.Notification[0].hooks[0]; \"type   : $\\($h.type\\)\"; \"async  : $\\($h.async\\)\"; \"timeout: $\\($h.timeout\\)\"; \"command: $\\($h.command\\)\"; \"--- preserved keys ---\"; \\($j.PSObject.Properties.Name\\) -join \", \"; \"--- plugins intact ---\"; $j.enabledPlugins.PSObject.Properties.Name -join \", \"; \"--- marketplaces intact ---\"; $j.extraKnownMarketplaces.PSObject.Properties.Name -join \", \"; \"--- theme ---\"; $j.theme)",
+      "PowerShell(Set-Location D:\\\\BlockMedChain; git diff --stat .claude/settings.local.json; \\(git diff .claude/settings.local.json | Select-String '^\\\\+\\\\s+\"PowerShell' | Measure-Object\\).Count.ToString\\(\\) + \" new permission entries\")"
     ]
   }
 }
