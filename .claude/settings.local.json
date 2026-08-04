@@ -118,7 +118,10 @@
       "PowerShell(Set-Location D:\\\\BlockMedChain\\\\results; foreach \\($f in @\\(\"tier_distribution.csv\",\"component_contributions.csv\",\"crypto_throughput.csv\",\"rsa_cost.csv\",\"session_rotation.csv\",\"anchor_scaling.csv\"\\)\\) { \"===== $f =====\"; Get-Content $f; \"\" })",
       "PowerShell($cpu = Get-CimInstance Win32_Processor | Select-Object -First 1; \"CPU: $\\($cpu.Name.Trim\\(\\)\\)\"; \"cores/threads: $\\($cpu.NumberOfCores\\)/$\\($cpu.NumberOfLogicalProcessors\\)\"; \"base MHz: $\\($cpu.MaxClockSpeed\\)\"; $os = Get-CimInstance Win32_OperatingSystem; \"RAM GB: {0:N1}\" -f \\($os.TotalVisibleMemorySize/1MB\\); \"OS: $\\($os.Caption\\) $\\($os.Version\\)\"; \"python: $\\(& D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe --version\\)\"; \"cryptography: $\\(\\(& D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\pip.exe show cryptography | Select-String '^Version'\\) -replace 'Version: ',''\\)\"; \"web3: $\\(\\(& D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\pip.exe show web3 | Select-String '^Version'\\) -replace 'Version: ',''\\)\")",
       "PowerShell(Set-Location D:\\\\BlockMedChain; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe \"C:\\\\Users\\\\Anirudh\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\D--BlockMedChain\\\\67d8fa59-4715-43bd-9d1e-4a4b3344b2c6\\\\scratchpad\\\\verify_paper.py\"; \"EXIT=$LASTEXITCODE\")",
-      "PowerShell(Set-Location D:\\\\BlockMedChain; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe verify_paper.py 2>&1 | Select-Object -Last 4; \"EXIT=$LASTEXITCODE\")"
+      "PowerShell(Set-Location D:\\\\BlockMedChain; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe verify_paper.py 2>&1 | Select-Object -Last 4; \"EXIT=$LASTEXITCODE\")",
+      "WebFetch(domain:journals.plos.org)",
+      "WebFetch(domain:link.springer.com)",
+      "PowerShell(Set-Location D:\\\\BlockMedChain; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe verify_paper.py 2>&1 | Select-Object -Last 2; \"verify EXIT=$LASTEXITCODE\"; \"--- paper files ---\"; Get-ChildItem paper -File | Select-Object Name, Length; \"--- status ---\"; git status --short)"
     ]
   }
 }
