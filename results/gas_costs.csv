@@ -1,0 +1,61 @@
+contract,function,sample,gas_used,tier,tier_name,storage_ref_len,record_bytes,note
+PatientRegistry,deploy,0,312483,,,,,fresh deployment
+EHRStorage,deploy,0,499665,,,,,fresh deployment
+AccessControl,deploy,0,466048,,,,,fresh deployment
+PatientRegistry,registerPatient,0,157808,,,,,
+PatientRegistry,registerPatient,1,140708,,,,,
+PatientRegistry,registerPatient,2,140708,,,,,
+PatientRegistry,registerPatient,3,140708,,,,,
+PatientRegistry,registerPatient,4,140708,,,,,
+PatientRegistry,registerPatient,5,140708,,,,,
+PatientRegistry,updateMetadata,0,33590,,,,,
+PatientRegistry,updateMetadata,1,33602,,,,,
+PatientRegistry,updateMetadata,2,33602,,,,,
+PatientRegistry,updateMetadata,3,33602,,,,,
+PatientRegistry,updateMetadata,4,33602,,,,,
+PatientRegistry,updateMetadata,5,33602,,,,,
+EHRStorage,uploadRecord,0,238471,3,HIGH,52,1145,tier 3
+EHRStorage,uploadRecord,1,238471,2,MEDIUM,52,1032,tier 2
+EHRStorage,uploadRecord,2,238471,1,LOW,52,946,tier 1
+EHRStorage,uploadRecord,3,238471,3,HIGH,52,1145,tier 3
+EHRStorage,uploadRecord,4,238471,2,MEDIUM,52,1031,tier 2
+EHRStorage,uploadRecord,5,238471,1,LOW,52,946,tier 1
+EHRStorage,uploadRecord,6,238471,3,HIGH,52,1145,tier 3
+EHRStorage,uploadRecord,7,238471,2,MEDIUM,52,1032,tier 2
+EHRStorage,uploadRecord,8,238471,1,LOW,52,946,tier 1
+EHRStorage,uploadRecord,9,238471,3,HIGH,52,1146,tier 3
+EHRStorage,uploadRecord,10,238471,2,MEDIUM,52,1033,tier 2
+EHRStorage,uploadRecord,11,238471,1,LOW,52,947,tier 1
+EHRStorage,uploadRecord,12,238471,3,HIGH,52,1146,tier 3
+EHRStorage,uploadRecord,13,238471,2,MEDIUM,52,1033,tier 2
+EHRStorage,uploadRecord,14,238447,1,LOW,52,947,tier 1
+EHRStorage,uploadRecord,15,238459,3,HIGH,52,1146,tier 3
+EHRStorage,uploadRecord,16,238471,2,MEDIUM,52,1033,tier 2
+EHRStorage,uploadRecord,17,238471,1,LOW,52,947,tier 1
+EHRStorage,uploadRecord_by_ref_len,0,215687,,,32,,storage_ref 32 chars
+EHRStorage,uploadRecord_by_ref_len,1,215687,,,32,,storage_ref 32 chars
+EHRStorage,uploadRecord_by_ref_len,2,215687,,,32,,storage_ref 32 chars
+EHRStorage,uploadRecord_by_ref_len,3,238652,,,64,,storage_ref 64 chars
+EHRStorage,uploadRecord_by_ref_len,4,238652,,,64,,storage_ref 64 chars
+EHRStorage,uploadRecord_by_ref_len,5,238652,,,64,,storage_ref 64 chars
+EHRStorage,uploadRecord_by_ref_len,6,284583,,,128,,storage_ref 128 chars
+EHRStorage,uploadRecord_by_ref_len,7,284583,,,128,,storage_ref 128 chars
+EHRStorage,uploadRecord_by_ref_len,8,284583,,,128,,storage_ref 128 chars
+EHRStorage,uploadRecord_by_ref_len,9,376444,,,256,,storage_ref 256 chars
+EHRStorage,uploadRecord_by_ref_len,10,376444,,,256,,storage_ref 256 chars
+EHRStorage,uploadRecord_by_ref_len,11,376444,,,256,,storage_ref 256 chars
+AccessControl,grantAccess,0,105240,,,,,
+AccessControl,revokeAccess,0,38999,,,,,
+AccessControl,grantAccess,1,88128,,,,,
+AccessControl,revokeAccess,1,38987,,,,,
+AccessControl,grantAccess,2,88140,,,,,
+AccessControl,revokeAccess,2,38999,,,,,
+AccessControl,grantAccess,3,88140,,,,,
+AccessControl,revokeAccess,3,38999,,,,,
+AccessControl,grantAccess,4,88140,,,,,
+AccessControl,revokeAccess,4,38999,,,,,
+AccessControl,grantAccess,5,88140,,,,,
+AccessControl,revokeAccess,5,38999,,,,,
+PatientRegistry,getPatient,0,0,,,,,"view call, free; estimate 30498"
+EHRStorage,getRecord,0,0,,,,,"view call, free; estimate 35503"
+AccessControl,hasAccess,0,0,,,,,"view call, free; estimate 24640"

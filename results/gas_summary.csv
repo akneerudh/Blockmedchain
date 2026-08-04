@@ -1,0 +1,13 @@
+contract,function,samples,gas_min,gas_mean,gas_median,gas_max,gas_stdev
+EHRStorage,deploy,1,499665,499665.0,499665,499665,0.0
+AccessControl,deploy,1,466048,466048.0,466048,466048,0.0
+PatientRegistry,deploy,1,312483,312483.0,312483,312483,0.0
+EHRStorage,uploadRecord_by_ref_len,12,215687,278841.5,261617.5,376444,64306.58
+EHRStorage,uploadRecord,18,238447,238469.0,238471.0,238471,6.17
+PatientRegistry,registerPatient,6,140708,143558.0,140708.0,157808,6981.05
+AccessControl,grantAccess,6,88128,90988.0,88140.0,105240,6982.03
+AccessControl,revokeAccess,6,38987,38997.0,38999.0,38999,4.9
+PatientRegistry,updateMetadata,6,33590,33600.0,33602.0,33602,4.9
+PatientRegistry,getPatient,1,0,0.0,0,0,0.0
+EHRStorage,getRecord,1,0,0.0,0,0,0.0
+AccessControl,hasAccess,1,0,0.0,0,0,0.0

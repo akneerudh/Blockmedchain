@@ -553,6 +553,7 @@ def plot_gas_by_tier(formats):
     ax.set_ylim(0, grouped.max() * 1.18)
     ax.set_xlabel("Sensitivity tier of the record")
     ax.set_ylabel("Mean gas used")
+    ax.yaxis.set_major_formatter(ticker.FuncFormatter(lambda v, _: f"{v:,.0f}"))
     ax.set_title(f"uploadRecord gas is flat across tiers "
                  f"(spread {spread:,.0f} gas)")
 

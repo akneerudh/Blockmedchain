@@ -316,20 +316,37 @@ def run_benchmark(w3, samples):
 
     patient_id, wallet = patients[0]
     upload_index = 0
-    for tier, record in tier_records.items():
-        score, actual_tier, _ = classify_record(record)
-        for sample in range(samples):
-            record_id = f"bench_rec_{upload_index:05d}"
-            envelope = encrypt_record(
-                record, patient_id, record_id, public_key, chain, store
-            )
-            envelope_bytes = json.dumps(envelope).encode("utf-8")
-            data_hash = Web3.keccak(envelope_bytes)
-            storage_ref = f"offchain_data/{patient_id}/{record_id}.json"
 
-            tx = storage.functions.uploadRecord(
-                _b32(record_id), _b32(patient_id), data_hash, storage_ref
-            ).transact({"from": wallet})
+    def _upload(record, record_id):
+        """Encrypt and upload one record. Returns (receipt gas, envelope)."""
+        envelope = encrypt_record(
+            record, patient_id, record_id, public_key, chain, store
+        )
+        envelope_bytes = json.dumps(envelope).encode("utf-8")
+        storage_ref = f"offchain_data/{patient_id}/{record_id}.json"
+        tx = storage.functions.uploadRecord(
+            _b32(record_id), _b32(patient_id), Web3.keccak(envelope_bytes),
+            storage_ref
+        ).transact({"from": wallet})
+        return tx, envelope, envelope_bytes, storage_ref
+
+    # One unrecorded warm-up write. The first upload for a patient pays a
+    # cold storage premium for growing their record array from empty, worth
+    # roughly 34,000 gas. Left in, it lands entirely on whichever tier
+    # happens to go first and reads as a tier effect, which is exactly the
+    # claim this section is meant to test.
+    _upload(tier_records[1], f"bench_warmup_{upload_index:05d}")
+    upload_index += 1
+
+    # Interleave tiers rather than running each as a block, so any remaining
+    # positional drift spreads evenly instead of biasing one tier.
+    for sample in range(samples):
+        for tier, record in tier_records.items():
+            score, actual_tier, _ = classify_record(record)
+            record_id = f"bench_rec_{upload_index:05d}"
+            tx, envelope, envelope_bytes, storage_ref = _upload(
+                record, record_id
+            )
             log.record_tx(
                 w3, "EHRStorage", "uploadRecord", tx,
                 note=f"tier {actual_tier}",
