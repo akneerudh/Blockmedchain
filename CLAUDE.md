@@ -5,7 +5,7 @@ project with two deliverables: a working implementation and a conference paper.
 
 ## Stack
 - Python 3.11, Flask, web3.py, py-solc-x
-- Solidity smart contracts, Ganache local blockchain, MetaMask
+- Solidity smart contracts, Anvil local blockchain, Truffle, MetaMask
 - cryptography library for AES and RSA
 - Windows, PowerShell, VS Code
 
@@ -35,6 +35,10 @@ four parameters:
 - Every module needs docstrings, since they feed the paper methodology
 - Windows notes: use venv\Scripts\activate not source, use use_reloader=False
   with Flask, check ports with netstat before starting
+- Chain: Anvil on 127.0.0.1:8545, chain id 31337. Override the endpoint with
+  the BLOCKMEDCHAIN_RPC environment variable, do not hardcode it. After
+  starting a fresh chain run truffle migrate --reset, since the artifacts
+  keep stale addresses from every earlier chain
 
 ## Output preferences
 No em dashes. No emojis. Concise. Point form. Simple vocabulary.

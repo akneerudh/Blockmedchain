@@ -502,7 +502,7 @@ def plot_access_matrix(formats):
 def plot_gas(formats):
     frame = read("gas_summary.csv")
     if frame is None:
-        return None, "gas_summary.csv not found, run bench_gas.py against Ganache"
+        return None, "gas_summary.csv not found, run bench_gas.py against a live chain"
 
     frame = frame[frame["gas_mean"] > 0].sort_values("gas_mean")
 
@@ -529,7 +529,7 @@ def plot_gas(formats):
 def plot_gas_by_tier(formats):
     frame = read("gas_costs.csv")
     if frame is None:
-        return None, "gas_costs.csv not found, run bench_gas.py against Ganache"
+        return None, "gas_costs.csv not found, run bench_gas.py against a live chain"
 
     subset = frame[(frame["function"] == "uploadRecord") & frame["tier"].notna()]
     if subset.empty:

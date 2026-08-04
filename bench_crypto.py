@@ -2,7 +2,7 @@
 Offline benchmark suite for AHE-DHA. Needs no blockchain.
 
 Runs the four parameters over the real Kaggle healthcare corpus and writes
-CSVs ready for plotting. Everything here is reproducible without Ganache,
+CSVs ready for plotting. Everything here is reproducible without a chain,
 which is what makes it the reliable half of the results section.
 
 What is measured

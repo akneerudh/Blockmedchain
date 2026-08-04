@@ -30,7 +30,7 @@ Patient / Provider (Browser)
    |                     |
 AHE-DHA Encryption   Web3.py
    |                     |
-Off-chain Storage    Ethereum (Ganache)
+Off-chain Storage    Ethereum (Anvil)
 (encrypted JSON)     Smart Contracts
 ```
 
@@ -81,7 +81,7 @@ Every registration, upload, access grant, and revocation is logged as an on-chai
 
 | Layer | Technology |
 |---|---|
-| Blockchain | Ethereum (Ganache local), Solidity 0.8.21 |
+| Blockchain | Ethereum (Anvil local), Solidity 0.8.21 |
 | Smart Contract Framework | Truffle |
 | Backend | Python, Flask, Web3.py |
 | Encryption | PyCryptodome (AES-256-GCM, RSA-2048, SHA-256) |
@@ -122,24 +122,33 @@ BlockMedChain/
 
 - Python 3.9+
 - Node.js 16+
-- [Ganache](https://trufflesuite.com/ganache/) running on port 7545
-- Truffle (`npm install -g truffle`)
+- [Foundry](https://getfoundry.sh/) for `anvil`, the local chain
+- Truffle (`npm install -g truffle`) for compiling and migrating
 
 ## Setup
 
 1. **Install Python dependencies**
    ```bash
    python -m venv venv
-   source venv/Scripts/activate   # Windows
-   pip install flask web3 pycryptodome
+   .\venv\Scripts\activate
+   pip install -r requirements.txt
    ```
 
-2. **Start Ganache** on port 7545 with default settings
+2. **Start the chain**
+   ```bash
+   anvil
+   ```
+   Anvil listens on `127.0.0.1:8545` and reports chain id 31337. To use a
+   different endpoint, set `BLOCKMEDCHAIN_RPC` rather than editing code.
 
 3. **Deploy smart contracts**
    ```bash
-   truffle migrate --reset
+   npx truffle migrate --reset --network development
    ```
+   Use `--reset` after starting a fresh chain. Truffle artifacts keep an
+   address entry for every chain the project has ever been migrated to and
+   never remove stale ones, so without it the app may load an address that
+   holds no code.
 
 4. **Run the application**
    ```bash

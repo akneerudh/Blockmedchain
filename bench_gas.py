@@ -32,14 +32,18 @@ Usage
     python bench_gas.py --check      verify the chain and contracts only
     python bench_gas.py --samples 10 samples per operation (default 5)
 
-Requires Ganache on 127.0.0.1:7545 with the contracts migrated. If the
-artifacts point at addresses holding no code, the script says so and tells
-you to run truffle migrate --reset rather than failing further down.
+Requires a local chain with the contracts migrated. Defaults to Anvil on
+127.0.0.1:8545; override with the BLOCKMEDCHAIN_RPC environment variable. If
+the artifacts point at addresses holding no code, the script says so and
+tells you to run truffle migrate --reset rather than failing further down.
+That case is now the common one, since switching node software leaves the old
+chain's addresses behind in the artifacts.
 """
 
 import argparse
 import csv
 import json
+import os
 import statistics
 import sys
 from pathlib import Path
@@ -49,7 +53,8 @@ from web3 import Web3
 PROJECT_ROOT = Path(__file__).parent
 BUILD_DIR = PROJECT_ROOT / "build" / "contracts"
 RESULTS_DIR = PROJECT_ROOT / "results"
-GANACHE_URL = "http://127.0.0.1:7545"
+# Anvil listens on 8545 by default. Override without editing code.
+RPC_URL = os.environ.get("BLOCKMEDCHAIN_RPC", "http://127.0.0.1:8545")
 
 CONTRACT_NAMES = ("PatientRegistry", "EHRStorage", "AccessControl")
 
@@ -68,13 +73,15 @@ class SetupError(Exception):
 # ---------------------------------------------------------------------------
 
 def connect():
-    """Connect to Ganache, or explain what to start."""
-    w3 = Web3(Web3.HTTPProvider(GANACHE_URL, request_kwargs={"timeout": 10}))
+    """Connect to the local chain, or explain what to start."""
+    w3 = Web3(Web3.HTTPProvider(RPC_URL, request_kwargs={"timeout": 10}))
     if not w3.is_connected():
         raise SetupError(
-            f"No chain at {GANACHE_URL}.\n"
-            f"  Start Ganache on port 7545, then run:\n"
-            f"    npx truffle migrate --network development"
+            f"No chain at {RPC_URL}.\n"
+            f"  Start the node, then migrate:\n"
+            f"    anvil\n"
+            f"    npx truffle migrate --network development\n"
+            f"  Set BLOCKMEDCHAIN_RPC to use a different endpoint."
         )
     return w3
 
@@ -113,8 +120,8 @@ def deployed_contract(w3, name):
         raise SetupError(
             f"{name} artifact points at {address} on network {network_id}, "
             f"but that address holds no code on the running chain.\n"
-            f"  This happens when the artifacts are from an older Ganache "
-            f"session.\n"
+            f"  The artifacts are from an earlier chain, which is expected "
+            f"after switching node software.\n"
             f"  Run: npx truffle migrate --reset --network development"
         )
 
@@ -448,7 +455,7 @@ def main():
 
     print()
     print("BlockMedChain gas benchmark")
-    print(f"chain: {GANACHE_URL}")
+    print(f"chain: {RPC_URL}")
     print()
 
     try:

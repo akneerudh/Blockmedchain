@@ -60,8 +60,8 @@ module.exports = {
   networks: {
     development: {
       host: "127.0.0.1",
-      port: 7545,            // Ganache desktop default port
-      network_id: "*",
+      port: 8545,            // Anvil default port (Ganache used 7545)
+      network_id: "*",       // Anvil reports chain id 31337
     },
     //
     // An additional network, but with some advanced options…

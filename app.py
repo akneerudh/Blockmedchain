@@ -28,6 +28,7 @@ Start:
 
 import json
 import hashlib
+import os
 from pathlib import Path
 
 from flask import Flask, request, jsonify, render_template
@@ -70,9 +71,10 @@ app = Flask(__name__)
 
 PROJECT_ROOT = Path(__file__).parent
 
-# Ganache connection
-GANACHE_URL = "http://127.0.0.1:7545"
-w3 = Web3(Web3.HTTPProvider(GANACHE_URL))
+# Local chain connection. Anvil listens on 8545 by default. Override with
+# BLOCKMEDCHAIN_RPC to point at a different node or port without editing code.
+RPC_URL = os.environ.get("BLOCKMEDCHAIN_RPC", "http://127.0.0.1:8545")
+w3 = Web3(Web3.HTTPProvider(RPC_URL))
 
 # Time-chained hash anchors (AHE-DHA parameter 3), loaded from disk so tamper
 # detection survives a restart. An in-memory chain reset on every boot would
@@ -105,23 +107,52 @@ KEYS_DIR.mkdir(exist_ok=True)
 # ---------------------------------------------------------------------------
 
 def load_contract(name: str):
-    """Load a deployed Truffle contract by name."""
+    """Load a deployed Truffle contract by name.
+
+    A Truffle artifact accumulates one networks entry per chain the project
+    has ever been migrated to, and it never removes stale ones. Switching
+    node software leaves the old entries in place pointing at addresses that
+    hold nothing, so picking the last key blindly loads a contract that is
+    not there and fails later with a confusing decode error.
+
+    This checks that an address actually holds code on the connected chain,
+    newest entry first, and only returns one that does.
+    """
     artifact_path = PROJECT_ROOT / "build" / "contracts" / f"{name}.json"
     with open(artifact_path) as f:
         artifact = json.load(f)
 
     abi = artifact["abi"]
-    # Get the deployed address from the network map (Ganache network id)
     networks = artifact.get("networks", {})
     if not networks:
         raise RuntimeError(
             f"Contract {name} has not been deployed yet. "
             f"Run: npx truffle migrate --network development"
         )
-    # Use the latest deployment
-    network_id = list(networks.keys())[-1]
-    address = networks[network_id]["address"]
-    return w3.eth.contract(address=Web3.to_checksum_address(address), abi=abi)
+
+    checked = []
+    for network_id, entry in reversed(list(networks.items())):
+        address = Web3.to_checksum_address(entry["address"])
+        try:
+            has_code = w3.eth.get_code(address) not in (b"", "0x", b"0x")
+        except Exception:
+            # No reachable chain. Nothing can be verified, so report that
+            # rather than handing back a contract that cannot be called.
+            raise RuntimeError(
+                f"Cannot reach a chain at {RPC_URL} to load {name}. "
+                f"Start Anvil, then run: "
+                f"npx truffle migrate --network development"
+            )
+        checked.append(f"{network_id}:{address}")
+        if has_code:
+            return w3.eth.contract(address=address, abi=abi)
+
+    raise RuntimeError(
+        f"{name} has artifact entries {', '.join(checked)} but none of those "
+        f"addresses hold code on the chain at {RPC_URL}. The artifacts are "
+        f"from an earlier chain. Run: "
+        f"npx truffle migrate --reset --network development"
+    )
 
 
 def load_contracts():
@@ -149,8 +180,23 @@ def require_contracts():
         raise RuntimeError("Contracts not deployed. Run: npx truffle migrate --network development")
 
 
+@app.errorhandler(RuntimeError)
+def handle_chain_unavailable(exc):
+    """Return a clean 503 when the chain or contracts are not available.
+
+    require_contracts and load_contract raise RuntimeError with an actionable
+    message. Without this the caller gets a 500 and a stack trace, which says
+    nothing about needing to start the node.
+    """
+    return jsonify({
+        "error": str(exc),
+        "rpc_url": RPC_URL,
+        "chain_connected": w3.is_connected(),
+    }), 503
+
+
 def get_account(index: int = 0) -> str:
-    """Get a Ganache account by index."""
+    """Get an unlocked node account by index."""
     return w3.eth.accounts[index]
 
 
@@ -205,7 +251,7 @@ def register_patient():
         {
             "patient_id": "patient_001",
             "metadata": { ... optional demographic fields ... },
-            "account_index": 0          // Ganache account index to use as wallet
+            "account_index": 0          // node account index to use as wallet
         }
     """
     data = request.get_json()
@@ -252,7 +298,7 @@ def upload_record():
         {
             "patient_id": "patient_001",
             "record": { ... EHR fields ... },
-            "provider_account_index": 1     // Ganache account index for the provider
+            "provider_account_index": 1     // node account index for the provider
         }
     """
     data = request.get_json()
@@ -697,13 +743,17 @@ def api_sensitivity():
 
 @app.route("/api/status", methods=["GET"])
 def api_status():
-    ganache_connected = w3.is_connected()
+    chain_connected = w3.is_connected()
+    # contracts_deployed now means code was verified at the artifact address
+    # on the connected chain, not merely that an artifact file exists.
     contracts_loaded = patient_registry is not None
     return jsonify({
         "app": "BlockMedChain",
-        "ganache_connected": ganache_connected,
+        "rpc_url": RPC_URL,
+        "chain_connected": chain_connected,
+        "chain_id": w3.eth.chain_id if chain_connected else None,
         "contracts_deployed": contracts_loaded,
-        "accounts": w3.eth.accounts[:5] if ganache_connected else [],
+        "accounts": w3.eth.accounts[:5] if chain_connected else [],
         "anchor_chain_length": len(anchor_chain),
         "anchor_chain_head": anchor_chain.head(),
         "anchor_chain_intact": anchor_chain.verify_chain(),
@@ -716,7 +766,7 @@ def api_status():
 
 if __name__ == "__main__":
     print("\n=== BlockMedChain API ===")
-    print(f"Ganache: {GANACHE_URL} (connected: {w3.is_connected()})")
+    print(f"Chain: {RPC_URL} (connected: {w3.is_connected()})")
     print(f"Contracts loaded: {patient_registry is not None}")
     print(f"Off-chain storage: {STORAGE_ROOT}")
     print(f"Anchor chain: {len(anchor_chain)} records, "

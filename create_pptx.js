@@ -373,7 +373,7 @@ async function main() {
   s10.addShape(pres.shapes.RECTANGLE, { x: 0.8, y: 1.15, w: 1.0, h: 0.05, fill: { color: C.sienna } });
 
   const stack = [
-    ["Blockchain", "Ethereum (Ganache local network)", C.tealDeep],
+    ["Blockchain", "Ethereum (Anvil local network)", C.tealDeep],
     ["Smart Contracts", "Solidity (PatientRegistry, EHRStorage, AccessControl)", C.teal],
     ["Encryption", "Python cryptography (AES-256-GCM + RSA-2048)", C.sienna],
     ["Backend", "Flask + web3.py", C.sage],
