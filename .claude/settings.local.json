@@ -121,7 +121,13 @@
       "PowerShell(Set-Location D:\\\\BlockMedChain; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe verify_paper.py 2>&1 | Select-Object -Last 4; \"EXIT=$LASTEXITCODE\")",
       "WebFetch(domain:journals.plos.org)",
       "WebFetch(domain:link.springer.com)",
-      "PowerShell(Set-Location D:\\\\BlockMedChain; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe verify_paper.py 2>&1 | Select-Object -Last 2; \"verify EXIT=$LASTEXITCODE\"; \"--- paper files ---\"; Get-ChildItem paper -File | Select-Object Name, Length; \"--- status ---\"; git status --short)"
+      "PowerShell(Set-Location D:\\\\BlockMedChain; & D:\\\\BlockMedChain\\\\venv\\\\Scripts\\\\python.exe verify_paper.py 2>&1 | Select-Object -Last 2; \"verify EXIT=$LASTEXITCODE\"; \"--- paper files ---\"; Get-ChildItem paper -File | Select-Object Name, Length; \"--- status ---\"; git status --short)",
+      "PowerShell(Get-ChildItem -Path D:\\\\BlockMedChain -Force | Where-Object { $_.Name -notmatch '^\\(\\\\.git|venv|__pycache__|node_modules\\)$' } | Select-Object Mode, LastWriteTime, Length, Name | Format-Table -AutoSize)",
+      "PowerShell(python D:\\\\BlockMedChain\\\\verify_paper.py 2>&1)",
+      "PowerShell($c = Get-Command anvil,forge,foundryup -ErrorAction SilentlyContinue; if \\($c\\) { $c | Select-Object Name, Version, Source | Format-Table -AutoSize } else { \"not on PATH\" }; \"--- foundry dir ---\"; if \\(Test-Path \"$env:USERPROFILE\\\\.foundry\"\\) { Get-ChildItem \"$env:USERPROFILE\\\\.foundry\" -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 15 FullName } else { \"no ~/.foundry\" })",
+      "PowerShell(& \"$env:USERPROFILE\\\\.foundry\\\\bin\\\\anvil.exe\" --version; \"--- PATH entries containing foundry ---\"; \\($env:PATH -split ';'\\) | Where-Object { $_ -match 'foundry' })",
+      "PowerShell(Get-ChildItem D:\\\\foundry\\\\bin -Force -ErrorAction SilentlyContinue | Select-Object Name, Length | Format-Table -AutoSize; \"--- user PATH \\(persisted\\) ---\"; [Environment]::GetEnvironmentVariable\\('PATH','User'\\) -split ';' | Where-Object { $_ -match 'foundry' })",
+      "PowerShell(git add .claude/settings.local.json)"
     ]
   }
 }
