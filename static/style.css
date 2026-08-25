@@ -1181,3 +1181,81 @@ select.input {
     .toast { min-width: 280px; max-width: calc(100vw - 32px); }
     .toast-container { right: 16px; left: 16px; bottom: 16px; }
 }
+
+/* ============================================================
+   Session controls
+   ============================================================
+   The sandbox gates every API call on a signed-in identity, and the role
+   attached to that identity is what AHE-DHA parameter 4 scores. These sit
+   in the topbar so the active role is visible while driving the demo.
+*/
+
+.topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.session-chip {
+    font-family: var(--font-mono, monospace);
+    font-size: 12px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: var(--accent-light);
+    color: var(--accent-dark);
+    border: 1px solid var(--border);
+    white-space: nowrap;
+}
+
+.signin-dialog {
+    /* The global reset zeroes margins, which kills the UA stylesheet's
+       auto-centering for a modal dialog. Restore it explicitly. */
+    margin: auto;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 26px 28px;
+    background: var(--surface);
+    color: var(--text-1);
+    max-width: 420px;
+    width: calc(100% - 32px);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.18);
+}
+
+.signin-dialog::backdrop {
+    background: rgba(26, 26, 26, 0.42);
+}
+
+.signin-title {
+    font-family: var(--font-display);
+    font-size: 20px;
+    font-weight: 400;
+    margin: 0 0 8px;
+    color: var(--text-1);
+}
+
+.signin-note {
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--text-2);
+    margin: 0 0 18px;
+}
+
+.signin-dialog .field-label {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--text-2);
+    margin: 14px 0 6px;
+}
+
+.signin-dialog .input {
+    width: 100%;
+}
+
+.signin-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 22px;
+}

@@ -38,7 +38,7 @@ Off-chain Storage    Ethereum (Anvil)
 
 | Component | Description |
 |---|---|
-| **AHE-DHA Encryption** (`ahe_dha.py`) | Adaptive hybrid encryption with sensitivity-based key sizing, AES-256-GCM session keys, RSA-2048 key wrapping, and time-chained SHA-256 hash anchors |
+| **AHE-DHA Encryption** (`ahe_dha/`) | Adaptive hybrid encryption with sensitivity-based key sizing, AES-256-GCM session keys, RSA-2048 key wrapping, and time-chained SHA-256 hash anchors |
 | **Smart Contracts** (`contracts/`) | Three Solidity contracts — PatientRegistry, EHRStorage, and AccessControl — deployed via Truffle |
 | **Off-chain Storage** (`offchain_storage.py`) | Encrypted health records stored as JSON files; only the SHA-256 hash lives on-chain |
 | **Flask API** (`app.py`) | REST endpoints for registration, upload, retrieval, access control, and audit |
@@ -94,7 +94,10 @@ Every registration, upload, access grant, and revocation is logged as an on-chai
 
 ```
 BlockMedChain/
-├── ahe_dha.py              # AHE-DHA encryption module
+├── ahe_dha/                # AHE-DHA encryption package (4 parameters)
+├── auth.py                 # Sandbox identity, session, role gating
+├── serve.py                # Shipped entry point (waitress)
+├── run_sandbox.ps1         # Chain + contracts + app launcher
 ├── offchain_storage.py     # Off-chain encrypted file storage
 ├── app.py                  # Flask REST API
 ├── contracts/
@@ -127,35 +130,113 @@ BlockMedChain/
 
 ## Setup
 
-1. **Install Python dependencies**
-   ```bash
-   python -m venv venv
-   .\venv\Scripts\activate
-   pip install -r requirements.txt
-   ```
+Install the Python dependencies once:
 
-2. **Start the chain**
-   ```bash
-   anvil
-   ```
-   Anvil listens on `127.0.0.1:8545` and reports chain id 31337. To use a
-   different endpoint, set `BLOCKMEDCHAIN_RPC` rather than editing code.
+```bash
+python -m venv venv
+.\venv\Scripts\activate
+pip install -r requirements.txt
+```
 
-3. **Deploy smart contracts**
-   ```bash
-   npx truffle migrate --reset --network development
-   ```
-   Use `--reset` after starting a fresh chain. Truffle artifacts keep an
-   address entry for every chain the project has ever been migrated to and
-   never remove stale ones, so without it the app may load an address that
-   holds no code.
+Then start everything with the launcher:
 
-4. **Run the application**
-   ```bash
-   python app.py
-   ```
+```bash
+.\run_sandbox.ps1
+```
 
-5. **Open** `http://127.0.0.1:5555` in your browser
+It locates `anvil.exe`, starts the chain with a persistent state file,
+deploys the contracts only if this chain does not already carry them, and
+serves the app on `http://127.0.0.1:5555`.
+
+| Flag | Effect |
+|---|---|
+| *(none)* | Start the chain and the app, migrating only on first run |
+| `-Reset` | Delete `anvil_state.json` and redeploy from a clean chain |
+| `-ChainOnly` | Start Anvil and migrate, skip the web app |
+
+### Why the state file matters
+
+Anvil is an in-memory chain. Without `--state`, every restart produces a
+fresh chain while `build/contracts/*.json` still holds addresses from the
+previous one, so the app loads a contract from an address that holds no
+code and fails later with an opaque decode error. `anvil_state.json` keeps
+the deployment valid across restarts, which turns `truffle migrate` from a
+daily ritual into a first-run step.
+
+If `anvil` is not found, the launcher checks `%USERPROFILE%\.foundry\bin`
+first. The persisted user PATH on this machine points at `D:\foundry\bin`,
+which holds only `foundryup`, not the binaries. Set `BLOCKMEDCHAIN_ANVIL`
+to override the location.
+
+### Manual start
+
+```bash
+anvil --host 127.0.0.1 --port 8545 --chain-id 31337 --state anvil_state.json --state-interval 5
+```
+
+```bash
+npx truffle migrate --reset --network development
+```
+
+```bash
+python serve.py
+```
+
+`serve.py` runs waitress and is the shipped entry point. `python app.py`
+still works but starts Werkzeug's development server, which is single
+threaded and not meant to be left running.
+
+---
+
+## Signing in
+
+Every API call is gated by a session, and the role on that session is what
+AHE-DHA parameter 4 scores. Sign in from the topbar. All accounts share one
+password, `sandbox`, overridable with `BLOCKMEDCHAIN_SANDBOX_PASSWORD`.
+
+| Account | Role | Notes |
+|---|---|---|
+| `alice` | patient | Owns `patient_001`, so reads of it are granted by data subject right |
+| `drjones` | treating_doctor | Clears the threshold on HIGH tier records |
+| `drsmith` | doctor | Clears MEDIUM, refused on HIGH without break-glass |
+| `nurse_r` | nurse | Refused on HIGH unless a clinical emergency is declared |
+| `pharm_k` | pharmacist | Refused on HIGH |
+| `res_m` | researcher | Refused on HIGH and MEDIUM, and is under GDPR |
+| `admin_t` | admin | Can register patients, cannot read records |
+
+Switching accounts and re-reading the same record is the quickest way to
+see parameter 4 working: the decision reports both the request weight and
+the threshold the record demanded.
+
+---
+
+## Security scope
+
+This is a **local sandbox** for a research prototype, running on the public
+synthetic Kaggle dataset. It contains no real patient data.
+
+What it does enforce:
+
+- Every endpoint requires a session. Role and record ownership are derived
+  from that session, never from the request, so a caller cannot assert its
+  own identity.
+- Consent changes are refused unless the signed-in patient owns the record.
+- Writes are role-gated; a researcher cannot upload, a doctor cannot grant
+  consent on a patient's behalf.
+- Bodies over 2 MB are refused, and internal exceptions are logged rather
+  than returned to the caller.
+- It binds to loopback and runs with the debugger off.
+
+What it deliberately does not do:
+
+- The server holds every patient RSA private key in `keys/`, so it can
+  decrypt anything. A real deployment gives the patient custody.
+- Authentication is a shared demo password, not an identity provider.
+- Transactions are signed by Anvil's unlocked accounts.
+- There is no TLS, because there is no network.
+
+Do not expose this to a network. `serve.py` warns if you change the bind
+address, and the warning is meant literally.
 
 ---
 
@@ -166,7 +247,10 @@ BlockMedChain/
 | `GET` | `/patient` | Patient dashboard |
 | `GET` | `/provider` | Provider dashboard |
 | `GET` | `/audit` | Audit trail viewer |
-| `GET` | `/api/status` | Health check and blockchain connection status |
+| `POST` | `/login` | Start a session for a sandbox account |
+| `POST` | `/logout` | End the session |
+| `GET` | `/whoami` | Active identity and available accounts |
+| `GET` | `/api/status` | Health check; node detail only once signed in |
 | `POST` | `/register` | Register a patient on-chain |
 | `POST` | `/upload` | Encrypt and upload a health record |
 | `GET` | `/retrieve/<patient_id>/<record_id>` | Retrieve and decrypt a record |

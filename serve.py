@@ -1,0 +1,66 @@
+"""
+Shipped entry point for the BlockMedChain local sandbox.
+
+Why not `python app.py`
+-----------------------
+app.py starts Werkzeug's development server, which prints a warning telling
+you not to ship it, and means it. It is single-threaded, so one slow read
+blocks the whole demo, and its error handling is built for a developer at a
+terminal rather than for an unattended process.
+
+waitress is a pure-Python WSGI server that runs natively on Windows, which
+gunicorn does not. It is the smallest thing that is honestly serveable.
+
+Binding
+-------
+Loopback only, by default and by intent. This sandbox holds patient-shaped
+records and every private key that decrypts them, and its authentication is
+a fixed demo password. It must not be reachable from the network.
+
+BLOCKMEDCHAIN_HOST can override the interface, and refusing to do that
+quietly is the point of the warning below: if you bind this to 0.0.0.0 you
+have published the keys along with the data.
+
+    python serve.py
+"""
+
+import os
+import sys
+
+from waitress import serve
+
+from app import app, print_banner
+
+# The launcher redirects stdout to a file or a minimized window, and Python
+# switches to block buffering when stdout is not a terminal. The banner
+# carries the sandbox logins, so it has to appear before the server blocks.
+sys.stdout.reconfigure(line_buffering=True)
+
+HOST = os.environ.get("BLOCKMEDCHAIN_HOST", "127.0.0.1")
+PORT = int(os.environ.get("BLOCKMEDCHAIN_PORT", "5555"))
+
+# One thread per concurrent reader. A single-operator demo never needs many,
+# and each RSA unwrap is short.
+THREADS = int(os.environ.get("BLOCKMEDCHAIN_THREADS", "4"))
+
+
+def main():
+    print_banner()
+
+    if HOST not in ("127.0.0.1", "localhost", "::1"):
+        print("=" * 70)
+        print(f"WARNING: binding to {HOST}, not loopback.")
+        print("This sandbox serves decrypted records and stores every patient")
+        print("private key on disk, behind a shared demo password. Do not")
+        print("expose it to a network you do not control.")
+        print("=" * 70)
+        print()
+
+    print(f"Serving on http://{HOST}:{PORT} with {THREADS} threads")
+    print("Ctrl-C to stop.\n")
+
+    serve(app, host=HOST, port=PORT, threads=THREADS, ident="BlockMedChain")
+
+
+if __name__ == "__main__":
+    main()

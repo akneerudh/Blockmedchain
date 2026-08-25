@@ -29,11 +29,22 @@ Start:
 import json
 import hashlib
 import os
+import secrets
 from pathlib import Path
 
-from flask import Flask, request, jsonify, render_template
+from flask import Flask, request, jsonify, render_template, session
 from web3 import Web3
 
+from auth import (
+    SANDBOX_ACCOUNTS,
+    current_identity,
+    login_required,
+    policy_kwargs,
+    requester_for,
+    roles_required,
+    sandbox_password,
+    verify_credentials,
+)
 from ahe_dha import evaluate_access, explain
 from ahe_dha.pipeline import (
     AccessDeniedError,
@@ -70,6 +81,59 @@ from offchain_storage import (
 app = Flask(__name__)
 
 PROJECT_ROOT = Path(__file__).parent
+
+# ---------------------------------------------------------------------------
+# Sandbox hardening
+# ---------------------------------------------------------------------------
+# This ships as a local sandbox: it binds to the loopback interface, runs on
+# synthetic Kaggle data, and is not intended to face a network. The settings
+# below are the ones that still matter at that scope, namely keeping session
+# cookies unforgeable and bounding what a single request can do.
+
+# Signing key for the session cookie. Generated on first run and kept in
+# instance/secret_key so sessions survive a restart. Override in the
+# environment to pin it.
+_SECRET_PATH = PROJECT_ROOT / "instance" / "secret_key"
+
+
+def _load_secret_key() -> str:
+    """Return a stable session signing key, generating one on first run."""
+    env_key = os.environ.get("BLOCKMEDCHAIN_SECRET_KEY")
+    if env_key:
+        return env_key
+    if _SECRET_PATH.exists():
+        return _SECRET_PATH.read_text(encoding="utf-8").strip()
+    generated = secrets.token_hex(32)
+    _SECRET_PATH.parent.mkdir(exist_ok=True)
+    _SECRET_PATH.write_text(generated, encoding="utf-8")
+    return generated
+
+
+app.config.update(
+    SECRET_KEY=_load_secret_key(),
+    # An EHR payload is a small JSON object. Anything past 2 MB is a mistake
+    # or an attempt to exhaust memory, so refuse it before parsing.
+    MAX_CONTENT_LENGTH=2 * 1024 * 1024,
+    SESSION_COOKIE_HTTPONLY=True,
+    # Lax stops the cookie riding along on cross-site POSTs, which is the
+    # CSRF exposure that matters for a browser-driven demo.
+    SESSION_COOKIE_SAMESITE="Lax",
+    # The sandbox is served over plain HTTP on loopback, so Secure would stop
+    # the cookie being set at all. Turn it on the moment this gets TLS.
+    SESSION_COOKIE_SECURE=False,
+)
+
+
+def safe_error(exc, message, status=400, **extra):
+    """Log the real exception, return a generic message to the caller.
+
+    Returning str(exc) leaked contract internals, file paths and web3 stack
+    detail to whoever made the request. The detail belongs in the server log.
+    """
+    app.logger.exception(message, exc_info=exc)
+    payload = {"error": message}
+    payload.update(extra)
+    return jsonify(payload), status
 
 # Local chain connection. Anvil listens on 8545 by default. Override with
 # BLOCKMEDCHAIN_RPC to point at a different node or port without editing code.
@@ -243,7 +307,51 @@ def get_or_create_keys(patient_id: str):
 # Routes
 # ---------------------------------------------------------------------------
 
+@app.route("/login", methods=["POST"])
+def login():
+    """Start a session for a sandbox account.
+
+    Body JSON:
+        { "username": "alice", "password": "sandbox" }
+
+    On success the identity is stored in a signed session cookie. Every
+    access decision downstream reads role and ownership from that cookie,
+    never from the request, which is what stops a caller asserting its own
+    identity. See auth.py.
+    """
+    data = request.get_json(silent=True) or {}
+    identity = verify_credentials(data.get("username"), data.get("password"))
+
+    if identity is None:
+        return jsonify({"error": "invalid credentials"}), 401
+
+    session.clear()
+    session["identity"] = identity
+    session.permanent = False
+
+    return jsonify({"status": "signed in", "identity": identity})
+
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    """End the current session."""
+    session.clear()
+    return jsonify({"status": "signed out"})
+
+
+@app.route("/whoami", methods=["GET"])
+def whoami():
+    """Report the active identity, so the UI can render the right controls."""
+    identity = current_identity()
+    return jsonify({
+        "authenticated": identity is not None,
+        "identity": identity,
+        "accounts": sorted(SANDBOX_ACCOUNTS),
+    })
+
+
 @app.route("/register", methods=["POST"])
+@roles_required("admin", "treating_doctor", "doctor")
 def register_patient():
     """Register a new patient.
 
@@ -277,8 +385,8 @@ def register_patient():
             pid_bytes32, metadata_hash
         ).transact({"from": wallet})
         receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
-    except Exception as e:
-        return jsonify({"error": str(e)}), 400
+    except Exception as exc:
+        return safe_error(exc, "patient registration failed")
 
     return jsonify({
         "status": "registered",
@@ -291,6 +399,7 @@ def register_patient():
 
 
 @app.route("/upload", methods=["POST"])
+@roles_required("admin", "treating_doctor", "doctor", "nurse")
 def upload_record():
     """Encrypt a record, store off-chain, write hash on-chain.
 
@@ -339,14 +448,14 @@ def upload_record():
             rid_bytes32, pid_bytes32, hash_bytes32, file_path
         ).transact({"from": provider_wallet})
         receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
-    except Exception as e:
+    except Exception as exc:
         rollback_offchain()
-        return jsonify({
-            "error": str(e),
-            "rolled_back": True,
-            "detail": "on-chain write failed, off-chain record and anchor "
-                      "were rolled back",
-        }), 400
+        return safe_error(
+            exc,
+            "on-chain write failed",
+            rolled_back=True,
+            detail="off-chain record and anchor were rolled back",
+        )
 
     save_chain(anchor_chain, STORAGE_ROOT)
 
@@ -382,13 +491,20 @@ def upload_record():
 
 
 @app.route("/retrieve/<patient_id>/<record_id>", methods=["GET"])
+@login_required
 def retrieve(patient_id, record_id):
     """Fetch hash from chain, verify integrity, decrypt off-chain file.
 
-    The read is gated by AHE-DHA parameter 4. The requester identity comes
-    from query parameters, defaulting to a clinical read:
+    The read is gated by AHE-DHA parameter 4. The requester is built from the
+    authenticated session, not from the request:
 
-        /retrieve/<patient_id>/<record_id>?role=researcher&purpose=research
+        role, is_owner and regulation  come from the signed-in account
+        purpose                        stated by the caller
+        emergency                      declared, honoured for clinical roles
+
+    Taking role and is_owner from query parameters, as the prototype did,
+    let any caller grant itself access with ?is_owner=true. auth.py explains
+    the binding in full.
 
     A refused read returns 403 with the full decision, so the caller can see
     both the request weight and the threshold the record demanded.
@@ -397,15 +513,12 @@ def retrieve(patient_id, record_id):
 
     keys = get_or_create_keys(patient_id)
 
-    requester = {
-        "role": request.args.get("role", DEFAULT_REQUESTER["role"]),
-        "purpose": request.args.get("purpose", DEFAULT_REQUESTER["purpose"]),
-        "regulation": request.args.get(
-            "regulation", DEFAULT_REQUESTER["regulation"]
-        ),
-        "is_owner": request.args.get("is_owner", "").lower() == "true",
-        "emergency": request.args.get("emergency", "").lower() == "true",
-    }
+    requester = requester_for(
+        current_identity(),
+        patient_id,
+        purpose=request.args.get("purpose", DEFAULT_REQUESTER["purpose"]),
+        emergency=request.args.get("emergency", "").lower() == "true",
+    )
 
     # Get on-chain record
     rid_bytes32 = record_id_to_bytes32(record_id)
@@ -424,7 +537,7 @@ def retrieve(patient_id, record_id):
     try:
         decrypted, actual_hash, decision = retrieve_record(
             record_id, patient_id, keys["private_key"], session_store,
-            requester=requester,
+            requester=policy_kwargs(requester),
         )
     except FileNotFoundError:
         return jsonify({"error": "Off-chain file not found"}), 404
@@ -451,7 +564,24 @@ def retrieve(patient_id, record_id):
     })
 
 
+def own_patient_or_403(patient_id):
+    """Refuse unless the signed-in patient owns patient_id.
+
+    Consent is the patient's to give. Without this, any signed-in account
+    could grant a provider access to someone else's records.
+    """
+    identity = current_identity()
+    if identity["patient_id"] != patient_id:
+        return jsonify({
+            "error": "consent may only be changed by the data subject",
+            "signed_in_as": identity["username"],
+            "patient_id": patient_id,
+        }), 403
+    return None
+
+
 @app.route("/grant-access", methods=["POST"])
+@roles_required("patient")
 def grant_access():
     """Patient grants a provider access to their records.
 
@@ -462,13 +592,17 @@ def grant_access():
             "provider_address": "0x..."
         }
     """
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
     patient_id = data.get("patient_id")
     patient_index = data.get("patient_account_index", 0)
     provider_address = data.get("provider_address")
 
     if not patient_id or not provider_address:
         return jsonify({"error": "patient_id and provider_address are required"}), 400
+
+    refusal = own_patient_or_403(patient_id)
+    if refusal is not None:
+        return refusal
 
     require_contracts()
 
@@ -480,8 +614,8 @@ def grant_access():
             pid_bytes32, Web3.to_checksum_address(provider_address)
         ).transact({"from": patient_wallet})
         receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
-    except Exception as e:
-        return jsonify({"error": str(e)}), 400
+    except Exception as exc:
+        return safe_error(exc, "grantAccess transaction failed")
 
     return jsonify({
         "status": "access_granted",
@@ -493,6 +627,7 @@ def grant_access():
 
 
 @app.route("/revoke-access", methods=["POST"])
+@roles_required("patient")
 def revoke_access():
     """Patient revokes a provider's access.
 
@@ -503,13 +638,17 @@ def revoke_access():
             "provider_address": "0x..."
         }
     """
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
     patient_id = data.get("patient_id")
     patient_index = data.get("patient_account_index", 0)
     provider_address = data.get("provider_address")
 
     if not patient_id or not provider_address:
         return jsonify({"error": "patient_id and provider_address are required"}), 400
+
+    refusal = own_patient_or_403(patient_id)
+    if refusal is not None:
+        return refusal
 
     require_contracts()
 
@@ -521,8 +660,8 @@ def revoke_access():
             pid_bytes32, Web3.to_checksum_address(provider_address)
         ).transact({"from": patient_wallet})
         receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
-    except Exception as e:
-        return jsonify({"error": str(e)}), 400
+    except Exception as exc:
+        return safe_error(exc, "revokeAccess transaction failed")
 
     return jsonify({
         "status": "access_revoked",
@@ -534,6 +673,7 @@ def revoke_access():
 
 
 @app.route("/audit/<patient_id>", methods=["GET"])
+@login_required
 def audit_trail(patient_id):
     """Return full audit trail for a patient from on-chain events."""
     require_contracts()
@@ -642,6 +782,7 @@ def how_it_works_view():
 
 
 @app.route("/api/database", methods=["GET"])
+@login_required
 def api_database():
     """Return a snapshot of the off-chain data store: every patient directory
     and the encrypted record files within it (the closest thing this system
@@ -686,6 +827,7 @@ def api_database():
 
 
 @app.route("/api/chain", methods=["GET"])
+@login_required
 def api_chain():
     """Anchor chain state and tamper check (AHE-DHA parameter 3).
 
@@ -703,6 +845,7 @@ def api_chain():
 
 
 @app.route("/api/access-preview", methods=["GET"])
+@login_required
 def api_access_preview():
     """Score an access request without touching any record.
 
@@ -729,6 +872,7 @@ def api_access_preview():
 
 
 @app.route("/api/sensitivity", methods=["POST"])
+@login_required
 def api_sensitivity():
     """Score a record without storing it (AHE-DHA parameter 1).
 
@@ -743,29 +887,49 @@ def api_sensitivity():
 
 @app.route("/api/status", methods=["GET"])
 def api_status():
+    """Health for the landing page, plus operator detail once signed in.
+
+    The landing page polls this before anyone has logged in, so the basic
+    health fields stay public. The node RPC endpoint, its wallet addresses
+    and the anchor head are operator detail and are withheld until there is
+    a session, since together they describe the chain well enough to drive
+    transactions against it.
+    """
     chain_connected = w3.is_connected()
     # contracts_deployed now means code was verified at the artifact address
     # on the connected chain, not merely that an artifact file exists.
     contracts_loaded = patient_registry is not None
-    return jsonify({
+
+    status = {
         "app": "BlockMedChain",
-        "rpc_url": RPC_URL,
         "chain_connected": chain_connected,
-        "chain_id": w3.eth.chain_id if chain_connected else None,
         "contracts_deployed": contracts_loaded,
-        "accounts": w3.eth.accounts[:5] if chain_connected else [],
         "anchor_chain_length": len(anchor_chain),
-        "anchor_chain_head": anchor_chain.head(),
         "anchor_chain_intact": anchor_chain.verify_chain(),
-    })
+    }
+
+    if current_identity() is not None:
+        status.update({
+            "rpc_url": RPC_URL,
+            "chain_id": w3.eth.chain_id if chain_connected else None,
+            "accounts": w3.eth.accounts[:5] if chain_connected else [],
+            "anchor_chain_head": anchor_chain.head(),
+        })
+
+    return jsonify(status)
 
 
 # ---------------------------------------------------------------------------
 # Run
 # ---------------------------------------------------------------------------
 
-if __name__ == "__main__":
-    print("\n=== BlockMedChain API ===")
+def print_banner():
+    """Report chain, storage and sandbox logins at startup.
+
+    Shared by `python app.py` and by serve.py, so the operator sees the same
+    thing whichever entry point started the sandbox.
+    """
+    print("\n=== BlockMedChain (local sandbox) ===")
     print(f"Chain: {RPC_URL} (connected: {w3.is_connected()})")
     print(f"Contracts loaded: {patient_registry is not None}")
     print(f"Off-chain storage: {STORAGE_ROOT}")
@@ -773,4 +937,26 @@ if __name__ == "__main__":
           f"intact: {anchor_chain.verify_chain()}")
     print(f"Anchor head: {anchor_chain.head()}")
     print()
-    app.run(debug=True, port=5555, use_reloader=False)
+    print("Sandbox logins (all share one password):")
+    for name in sorted(SANDBOX_ACCOUNTS):
+        role, pid, regime = SANDBOX_ACCOUNTS[name]
+        owns = f", owns {pid}" if pid else ""
+        print(f"  {name:<9} {role:<16} {regime}{owns}")
+    print(f"  password: {sandbox_password()}")
+    print()
+
+
+if __name__ == "__main__":
+    print_banner()
+    print("Werkzeug dev server. For the shipped sandbox use serve.py.\n")
+
+    # debug=True exposes the Werkzeug console, which is remote code execution
+    # for anyone who can reach the port. host stays on loopback so the
+    # sandbox is not reachable from the network at all. use_reloader=False
+    # because the reloader double-loads the anchor chain on Windows.
+    app.run(
+        host="127.0.0.1",
+        port=5555,
+        debug=False,
+        use_reloader=False,
+    )

@@ -12,3 +12,8 @@ node_modules/
 healthcare_dataset.csv/
 healthcare_dataset.csv.zip
 portfolio/
+
+# Session signing key, generated on first run. Never commit.
+instance/
+# Local Anvil chain state. Machine-specific, and holds the deployment.
+anvil_state.json

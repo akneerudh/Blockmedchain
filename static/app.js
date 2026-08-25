@@ -2,20 +2,141 @@
 // BlockMedChain -- Frontend Logic
 // ============================================================
 
-const API = "http://127.0.0.1:5555";
+// Relative, deliberately. The session cookie is what authorises every call,
+// and an absolute "http://127.0.0.1:5555" makes the request cross-origin
+// whenever the page is opened as localhost:5555, which drops the cookie and
+// turns every action into a 401.
+const API = "";
 
 // ---- State ----
 let accounts = [];
 let walletAddress = null;
+let identity = null;
 
 // ---- Init ----
 document.addEventListener("DOMContentLoaded", async () => {
+    await refreshSession();
     await checkConnection();
     if (document.getElementById("databaseTable")) {
         loadDatabase();
     }
     prefillRetrieveFromQuery();
 });
+
+// ============================================================
+// Session
+// ============================================================
+// The backend derives role and record ownership from this session, never
+// from the request body, so signing in is not decoration: it is the input
+// to every access decision. See auth.py.
+
+async function refreshSession() {
+    try {
+        const res = await fetch(`${API}/whoami`);
+        const data = await res.json();
+        identity = data.authenticated ? data.identity : null;
+        renderSession(data.accounts || []);
+    } catch {
+        identity = null;
+        renderSession([]);
+    }
+}
+
+function renderSession(accountNames) {
+    const chip = document.getElementById("sessionChip");
+    const btn = document.getElementById("sessionBtn");
+    if (!chip || !btn) return;
+
+    if (identity) {
+        chip.hidden = false;
+        chip.textContent = `${identity.username} · ${identity.role}`;
+        btn.textContent = "Sign out";
+        btn.onclick = signOut;
+    } else {
+        chip.hidden = true;
+        btn.textContent = "Sign in";
+        btn.onclick = openSignIn;
+    }
+
+    const select = document.getElementById("signInUser");
+    if (select && accountNames.length && !select.options.length) {
+        accountNames.forEach((name) => {
+            const opt = document.createElement("option");
+            opt.value = name;
+            opt.textContent = name;
+            select.appendChild(opt);
+        });
+    }
+}
+
+function openSignIn() {
+    const dialog = document.getElementById("signInDialog");
+    if (dialog) dialog.showModal();
+}
+
+function closeSignIn() {
+    const dialog = document.getElementById("signInDialog");
+    if (dialog) dialog.close();
+}
+
+async function submitSignIn() {
+    const username = document.getElementById("signInUser").value;
+    const password = document.getElementById("signInPass").value;
+
+    try {
+        const res = await fetch(`${API}/login`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username, password }),
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+            toast("error", "Sign-in failed", data.error || "Invalid credentials.");
+            return;
+        }
+
+        identity = data.identity;
+        closeSignIn();
+        await refreshSession();
+        await checkConnection();
+        toast("success", "Signed in", `${identity.username} as ${identity.role}`);
+    } catch {
+        toast("error", "Sign-in failed", "The API is not reachable.");
+    }
+}
+
+async function signOut() {
+    try {
+        await fetch(`${API}/logout`, { method: "POST" });
+    } catch {
+        // Clearing local state matters more than the round trip succeeding.
+    }
+    identity = null;
+    await refreshSession();
+    toast("info", "Signed out", "Sign in again to make further requests.");
+}
+
+/**
+ * Turn an auth failure into a prompt rather than a silent dead end.
+ * Returns true when the caller should stop.
+ */
+function handledAuthFailure(res, data) {
+    if (res.status === 401) {
+        toast("error", "Sign in required", "Choose a sandbox account to continue.");
+        openSignIn();
+        return true;
+    }
+    if (res.status === 403 && data && data.error === "role not permitted") {
+        toast(
+            "error",
+            "Role not permitted",
+            `${identity ? identity.role : "this role"} cannot perform that action. Permitted: ${(data.permitted || []).join(", ")}.`
+        );
+        return true;
+    }
+    return false;
+}
 
 // Pre-fill the Provider retrieve form when arriving via a
 // "View" link from the Database page (?patient_id=...&record_id=...)
@@ -44,17 +165,22 @@ async function checkConnection() {
         const dot = document.querySelector(".status-dot");
         const text = document.querySelector(".status-text");
 
-        if (data.ganache_connected && data.contracts_deployed) {
+        // chain_connected, not ganache_connected. The project moved to Anvil
+        // and the old field name silently reported "offline" against a
+        // perfectly healthy chain.
+        if (data.chain_connected && data.contracts_deployed) {
             dot.className = "status-dot connected";
-            text.textContent = "Ganache Connected";
+            text.textContent = "Anvil Connected";
+            // Node wallet addresses are only sent to a signed-in caller, so
+            // the account pickers stay empty until then.
             accounts = data.accounts || [];
             populateAccountSelects();
-        } else if (data.ganache_connected) {
+        } else if (data.chain_connected) {
             dot.className = "status-dot disconnected";
             text.textContent = "Contracts not deployed";
         } else {
             dot.className = "status-dot disconnected";
-            text.textContent = "Ganache Offline";
+            text.textContent = "Anvil Offline";
         }
     } catch {
         const dot = document.querySelector(".status-dot");
@@ -141,6 +267,7 @@ async function registerPatient() {
             }),
         });
         const data = await res.json();
+        if (handledAuthFailure(res, data)) return;
         if (!res.ok) throw new Error(data.error);
 
         toast(
@@ -196,6 +323,7 @@ async function uploadRecord() {
             }),
         });
         const data = await res.json();
+        if (handledAuthFailure(res, data)) return;
         if (!res.ok) throw new Error(data.error);
 
         toast(
@@ -229,6 +357,7 @@ async function retrieveRecord() {
     try {
         const res = await fetch(`${API}/retrieve/${patientId}/${recordId}`);
         const data = await res.json();
+        if (handledAuthFailure(res, data)) return;
         if (!res.ok) throw new Error(data.error);
 
         // Show integrity badge
@@ -278,6 +407,7 @@ async function grantAccess() {
             }),
         });
         const data = await res.json();
+        if (handledAuthFailure(res, data)) return;
         if (!res.ok) throw new Error(data.error);
 
         toast("success", "Access Granted", `Provider: ${providerAddr.slice(0, 10)}... | Gas: ${data.gas_used.toLocaleString()}`);
@@ -312,6 +442,7 @@ async function revokeAccess() {
             }),
         });
         const data = await res.json();
+        if (handledAuthFailure(res, data)) return;
         if (!res.ok) throw new Error(data.error);
 
         toast("success", "Access Revoked", `Provider: ${providerAddr.slice(0, 10)}... | Gas: ${data.gas_used.toLocaleString()}`);
@@ -332,6 +463,7 @@ async function loadAudit() {
     try {
         const res = await fetch(`${API}/audit/${patientId}`);
         const data = await res.json();
+        if (handledAuthFailure(res, data)) return;
         if (!res.ok) throw new Error(data.error);
 
         renderTimeline(data.audit_trail);
@@ -352,6 +484,7 @@ async function loadDatabase() {
     try {
         const res = await fetch(`${API}/api/database`);
         const data = await res.json();
+        if (handledAuthFailure(res, data)) return;
         if (!res.ok) throw new Error(data.error);
 
         document.getElementById("statPatients").textContent = data.total_patients;

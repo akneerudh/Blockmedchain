@@ -57,7 +57,7 @@
                 <ul class="check-list">
                     <li><strong>Python 3.9+</strong> &mdash; runs the Flask backend and the AHE-DHA encryption engine</li>
                     <li><strong>Node.js 16+</strong> &mdash; needed for Truffle, the smart-contract toolchain</li>
-                    <li><strong>Ganache</strong> &mdash; a personal Ethereum blockchain, listening on port <span class="mono-inline">7545</span></li>
+                    <li><strong>Anvil</strong> (Foundry) &mdash; the local Ethereum chain, listening on port <span class="mono-inline">8545</span>, chain id <span class="mono-inline">31337</span></li>
                     <li><strong>Truffle</strong> &mdash; compiles and deploys the three Solidity contracts</li>
                     <li><strong>Python packages</strong> &mdash; Flask, Web3.py, and the <span class="mono-inline">cryptography</span> library</li>
                     <li><strong>MetaMask</strong> <em>(optional)</em> &mdash; only needed if you want to use the Connect Wallet button</li>
@@ -68,45 +68,39 @@
         <div class="card">
             <div class="card-header">
                 <h2>Getting It Running</h2>
-                <span class="badge badge-green">5 Steps</span>
+                <span class="badge badge-green">3 Steps</span>
             </div>
             <div class="card-body">
                 <div class="step-item">
                     <div class="step-num">1</div>
                     <div class="step-body">
                         <div class="step-title">Install Python dependencies</div>
-                        <div class="formula">pip install flask web3 cryptography</div>
+                        <div class="formula">pip install -r requirements.txt</div>
                     </div>
                 </div>
                 <div class="step-item">
                     <div class="step-num">2</div>
                     <div class="step-body">
-                        <div class="step-title">Start Ganache</div>
-                        <p class="step-desc">Launch Ganache with default settings so a local blockchain is running on port 7545 with ten funded test accounts.</p>
+                        <div class="step-title">Start the sandbox</div>
+                        <div class="formula">.un_sandbox.ps1</div>
+                        <p class="step-desc">
+                            The launcher starts Anvil with a persistent state file, deploys the three contracts
+                            if this chain does not already carry them, and serves the app. Because the chain
+                            state persists, the migration is a first-run step rather than something you repeat
+                            every restart.
+                        </p>
                     </div>
                 </div>
                 <div class="step-item">
                     <div class="step-num">3</div>
                     <div class="step-body">
-                        <div class="step-title">Deploy the smart contracts</div>
-                        <div class="formula">truffle migrate --reset</div>
-                    </div>
-                </div>
-                <div class="step-item">
-                    <div class="step-num">4</div>
-                    <div class="step-body">
-                        <div class="step-title">Start the backend</div>
-                        <div class="formula">python app.py</div>
-                    </div>
-                </div>
-                <div class="step-item">
-                    <div class="step-num">5</div>
-                    <div class="step-body">
-                        <div class="step-title">Open the dashboard</div>
+                        <div class="step-title">Open the dashboard and sign in</div>
                         <p class="step-desc">
-                            Visit <span class="mono-inline">http://127.0.0.1:5555</span> in your browser. The status
-                            indicator at the bottom of the sidebar turns green when Ganache is connected and the
-                            contracts are deployed &mdash; you're ready to register your first patient.
+                            Visit <span class="mono-inline">http://127.0.0.1:5555</span>. The indicator at the
+                            bottom of the sidebar turns green when Anvil is connected and the contracts are
+                            deployed. Sign in from the topbar &mdash; every request is gated by that session,
+                            and the role you choose is exactly what parameter 4 scores. All demo accounts use
+                            the password <span class="mono-inline">sandbox</span>.
                         </p>
                     </div>
                 </div>

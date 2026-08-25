@@ -73,7 +73,18 @@
                 <h1 class="site-title">BlockMedChain</h1>
                 <span class="page-subtitle">{% block heading %}Dashboard{% endblock %}</span>
             </div>
-            <div>
+            <div class="topbar-actions">
+                <!-- Every API call is gated by the session established here.
+                     AHE-DHA parameter 4 scores the signed-in role, so the
+                     chosen account changes which records are readable. -->
+                <span class="session-chip" id="sessionChip" hidden></span>
+                <button class="btn btn-outline btn-sm" id="sessionBtn" onclick="openSignIn()">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                        <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/>
+                        <circle cx="12" cy="7" r="4"/>
+                    </svg>
+                    Sign in
+                </button>
                 <button class="btn btn-outline btn-sm" id="walletBtn" onclick="connectWallet()">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <rect x="1" y="4" width="22" height="16" rx="2"/>
@@ -85,6 +96,28 @@
         </header>
 
         {% block content %}{% endblock %}
+
+        <dialog id="signInDialog" class="signin-dialog">
+            <form method="dialog" onsubmit="return false;">
+                <h2 class="signin-title">Sign in to the sandbox</h2>
+                <p class="signin-note">
+                    Demo accounts on synthetic data. The role you pick is what
+                    parameter 4 scores, so a researcher and a treating doctor
+                    see different results for the same record.
+                </p>
+
+                <label class="field-label" for="signInUser">Account</label>
+                <select id="signInUser" class="input"></select>
+
+                <label class="field-label" for="signInPass">Password</label>
+                <input id="signInPass" class="input" type="password" value="sandbox" autocomplete="current-password">
+
+                <div class="signin-actions">
+                    <button type="button" class="btn btn-outline btn-sm" onclick="closeSignIn()">Cancel</button>
+                    <button type="button" class="btn btn-sm" onclick="submitSignIn()">Sign in</button>
+                </div>
+            </form>
+        </dialog>
 
         <div id="toastContainer" class="toast-container"></div>
     </main>
