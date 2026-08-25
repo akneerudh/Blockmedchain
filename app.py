@@ -127,10 +127,9 @@ app.config.update(
     # Lax stops the cookie riding along on cross-site POSTs, which is the
     # CSRF exposure that matters for a browser-driven demo.
     SESSION_COOKIE_SAMESITE="Lax",
-    # Locally the app is plain HTTP on loopback, where Secure would stop the
-    # cookie being set at all. Hosted, TLS is terminated by the platform's
-    # proxy and the cookie must never travel in clear.
-    SESSION_COOKIE_SECURE=HOSTED,
+    # Tracks hosted mode, with an override for testing the hosted image over
+    # plain HTTP. See config.cookie_secure.
+    SESSION_COOKIE_SECURE=config.cookie_secure(),
 )
 
 if HOSTED:

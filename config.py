@@ -71,6 +71,31 @@ def chain_state_file() -> Path:
     return data_root() / "anvil_state.json"
 
 
+def cookie_secure() -> bool:
+    """Whether the session cookie should carry the Secure attribute.
+
+    Defaults to whatever is_hosted() reports, which is right for a real
+    deployment: the platform terminates TLS, and a session cookie must never
+    travel in clear.
+
+    It is wrong in exactly one situation. Running the hosted image directly,
+    over plain HTTP, is how the container gets tested locally and how it runs
+    on a box without TLS. A Secure cookie is not sent over http:// by
+    conforming clients, so login silently fails for anything that is not a
+    browser. Browsers exempt localhost as a trusted origin and work anyway,
+    which makes the failure look arbitrary.
+
+    BLOCKMEDCHAIN_COOKIE_INSECURE=1 turns the attribute off. Use it for local
+    container testing only. Setting it on a public deployment puts the
+    session cookie on the wire in plaintext.
+    """
+    if os.environ.get("BLOCKMEDCHAIN_COOKIE_INSECURE", "").lower() in (
+        "1", "true", "yes"
+    ):
+        return False
+    return is_hosted()
+
+
 def is_hosted() -> bool:
     """True when the app is running as a public deployment.
 
@@ -115,6 +140,24 @@ if __name__ == "__main__":
             _check(f"hosted flag {value!r} -> {expected}", is_hosted() is expected)
         os.environ.pop("BLOCKMEDCHAIN_HOSTED", None)
         _check("hosted defaults to false", is_hosted() is False)
+
+        # The cookie Secure attribute tracks hosted mode, with one override
+        # for testing the hosted image over plain HTTP.
+        os.environ.pop("BLOCKMEDCHAIN_COOKIE_INSECURE", None)
+        _check("cookie insecure locally", cookie_secure() is False)
+
+        os.environ["BLOCKMEDCHAIN_HOSTED"] = "1"
+        _check("cookie secure when hosted", cookie_secure() is True)
+
+        os.environ["BLOCKMEDCHAIN_COOKIE_INSECURE"] = "1"
+        _check("override forces it off even when hosted",
+               cookie_secure() is False)
+
+        os.environ["BLOCKMEDCHAIN_COOKIE_INSECURE"] = "0"
+        _check("override off leaves hosted secure", cookie_secure() is True)
+
+        os.environ.pop("BLOCKMEDCHAIN_COOKIE_INSECURE", None)
+        os.environ.pop("BLOCKMEDCHAIN_HOSTED", None)
     finally:
         if saved is not None:
             os.environ["BLOCKMEDCHAIN_DATA_DIR"] = saved

@@ -63,8 +63,15 @@ def main():
     print_banner()
 
     if HOSTED:
-        print(f"Hosted mode: quotas and rate limits active, session cookie "
-              f"marked Secure, one proxy hop trusted.")
+        print("Hosted mode: quotas and rate limits active, one proxy hop "
+              "trusted.")
+        if app.config["SESSION_COOKIE_SECURE"]:
+            print("Session cookie is Secure, so non-browser clients will not "
+                  "send it over plain HTTP.")
+        else:
+            print("WARNING: session cookie is NOT Secure "
+                  "(BLOCKMEDCHAIN_COOKIE_INSECURE is set). Local container "
+                  "testing only, never on a public deployment.")
     elif HOST not in LOOPBACK:
         print("=" * 70)
         print(f"WARNING: binding to {HOST}, not loopback, "

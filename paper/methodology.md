@@ -131,8 +131,8 @@ A read request is scored independently of the record:
 W = α·R + β·P + γ·C          α = 0.50, β = 0.30, γ = 0.20
 ```
 
-where R is role trust (patient 1.00, treating doctor 0.90, doctor 0.75, nurse
-0.60, pharmacist 0.50, researcher 0.30, admin 0.25, unknown 0.10), P is purpose
+where R is role trust (treating doctor 0.90, doctor 0.75, nurse 0.60,
+pharmacist 0.50, researcher 0.30, admin 0.25, patient 0.20, unknown 0.10), P is purpose
 fit (treatment 1.00, emergency 0.95, diagnosis 0.90, billing 0.50, audit 0.45,
 research 0.35, unstated 0.20), and C is regulation allowance (HIPAA 0.55, DPDP
 0.50, GDPR 0.45, none 0.70). The weights sum to 1, so W lies in [0, 1].
@@ -157,6 +157,18 @@ rather than a score to clear. A clinical role in a declared emergency receives
 break-glass access even when W falls short, and the grant is flagged in the
 decision so the audit trail records that an override was used. Non-clinical
 roles receive no override.
+
+**Role trust scores the role alone, with no ownership implied.** Because the
+data subject right above is absolute and separate, a patient reading their own
+chart never consults the role table. The table value for *patient* therefore
+describes only a patient requesting a record that is not theirs, which is why
+it sits at 0.20, below admin and above an unrecognised role. An earlier
+revision set it to 1.00 on the reading that a patient is the most trusted
+reader of their own data; because ownership was already handled elsewhere, that
+value applied solely to third-party requests and let any patient clear every
+threshold in the range (W = 0.91 against a maximum T of 0.75). No result in
+Section 7 of the results is affected, as no patient profile appears in the
+decision matrix.
 
 ## 6. Experimental setup
 

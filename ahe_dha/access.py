@@ -101,14 +101,31 @@ SCORE_PRECISION = 4
 # ---------------------------------------------------------------------------
 
 #: R. Role trust. Keys are lowercased for case insensitive lookup.
+#:
+#: These score the role *alone*, with no claim of ownership attached. The
+#: data subject access right is a separate, absolute rule (see is_owner in
+#: evaluate_access), so a patient reading their own chart never consults this
+#: table at all.
+#:
+#: That distinction is why "patient" is low rather than high. It previously
+#: sat at 1.00, on the reading that a patient reading their own chart is the
+#: most trusted case. But ownership was already granted unconditionally
+#: elsewhere, so the 1.00 only ever applied to a patient requesting *someone
+#: else's* record, and it let them clear every threshold in the range:
+#:
+#:     W = 0.50(1.00) + 0.30(1.00) + 0.20(0.55) = 0.91  vs  T <= 0.75
+#:
+#: A patient with no relationship to a record has less claim on it than an
+#: admin doing billing or a researcher with an approved purpose, so they now
+#: rank below both, and above only an unrecognised role.
 ROLE_TRUST = {
-    "patient": 1.00,
     "treating_doctor": 0.90,
     "doctor": 0.75,
     "nurse": 0.60,
     "pharmacist": 0.50,
     "researcher": 0.30,
     "admin": 0.25,
+    "patient": 0.20,
 }
 
 #: Trust given to a role that is not in ROLE_TRUST. Low by design, so an
@@ -479,6 +496,20 @@ def _self_test():
     print("=" * 74)
     print("3. DATA SUBJECT ACCESS AND EMERGENCY BREAK-GLASS")
     print("=" * 74)
+    # A patient reading someone else's record is scored on role alone, and
+    # must not clear the bar. The data subject right is tested separately
+    # below, and is the only thing that grants a patient a record.
+    stranger = evaluate_access(high, "patient", "treatment", "HIPAA")
+    _check(results, "patient is refused another patient's record",
+           stranger["granted"] is False,
+           f"W {stranger['weight']:.4f} vs T {stranger['threshold']:.4f}")
+    _check(results, "refusal is by arithmetic, not by an override",
+           stranger["rule"] == "weight below threshold")
+    _check(results, "patient ranks below admin on role alone",
+           ROLE_TRUST["patient"] < ROLE_TRUST["admin"])
+    _check(results, "patient still outranks an unrecognised role",
+           ROLE_TRUST["patient"] > UNKNOWN_ROLE_TRUST)
+
     owner = evaluate_access(high, "patient", "treatment", "HIPAA", is_owner=True)
     print(f"  owner reading own HIGH record: {owner['rule']}")
     _check(results, "patient is always granted their own record",
