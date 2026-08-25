@@ -127,7 +127,8 @@
       "PowerShell($c = Get-Command anvil,forge,foundryup -ErrorAction SilentlyContinue; if \\($c\\) { $c | Select-Object Name, Version, Source | Format-Table -AutoSize } else { \"not on PATH\" }; \"--- foundry dir ---\"; if \\(Test-Path \"$env:USERPROFILE\\\\.foundry\"\\) { Get-ChildItem \"$env:USERPROFILE\\\\.foundry\" -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 15 FullName } else { \"no ~/.foundry\" })",
       "PowerShell(& \"$env:USERPROFILE\\\\.foundry\\\\bin\\\\anvil.exe\" --version; \"--- PATH entries containing foundry ---\"; \\($env:PATH -split ';'\\) | Where-Object { $_ -match 'foundry' })",
       "PowerShell(Get-ChildItem D:\\\\foundry\\\\bin -Force -ErrorAction SilentlyContinue | Select-Object Name, Length | Format-Table -AutoSize; \"--- user PATH \\(persisted\\) ---\"; [Environment]::GetEnvironmentVariable\\('PATH','User'\\) -split ';' | Where-Object { $_ -match 'foundry' })",
-      "PowerShell(git add .claude/settings.local.json)"
+      "PowerShell(git add .claude/settings.local.json)",
+      "Bash(git commit -m ' *)"
     ]
   }
 }
