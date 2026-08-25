@@ -77,10 +77,14 @@ if (Test-RpcUp) {
     # --state loads the file if present and dumps on exit.
     # --state-interval also dumps every N seconds, so a hard kill (closing the
     # window, a reboot) does not lose the deployment.
+    # --accounts covers limits.MAX_PATIENTS. PatientRegistry binds one patient
+    # per wallet, so the funded account count caps how many patients can ever
+    # be registered. Safe to raise against an existing state file.
     $anvilArgs = @(
         "--host", "127.0.0.1",
         "--port", "$RpcPort",
         "--chain-id", "31337",
+        "--accounts", "200",
         "--state", $StateFile,
         "--state-interval", "5",
         "--silent"

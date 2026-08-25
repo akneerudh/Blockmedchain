@@ -36,10 +36,20 @@ fi
 # also dumps periodically, so an ungraceful stop does not lose the
 # deployment along with every anchored hash.
 echo "[entrypoint] starting anvil"
+# --accounts must cover limits.MAX_PATIENTS. PatientRegistry binds one patient
+# per wallet, so the number of funded accounts is a hard ceiling on how many
+# patients can ever be registered. The default of 10 capped the demo at ten
+# while the hosted quota advertised 200.
+#
+# Raising it is safe against an existing state file: anvil funds every derived
+# account at genesis regardless of what the loaded state contains. Verified by
+# reloading a live state file with --accounts 200 and confirming both the
+# preserved block height and funded balances beyond index 9.
 anvil \
     --host 127.0.0.1 \
     --port 8545 \
     --chain-id 31337 \
+    --accounts 200 \
     --state "${STATE_FILE}" \
     --state-interval 5 \
     --silent &

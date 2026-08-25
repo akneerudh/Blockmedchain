@@ -353,6 +353,29 @@ def get_account(index: int = 0) -> str:
     return w3.eth.accounts[index]
 
 
+def next_unlinked_account():
+    """First node account not yet linked to a patient, or None.
+
+    PatientRegistry enforces one patient per wallet:
+
+        require(walletToPatient[msg.sender] == bytes32(0),
+                "Wallet already linked to a patient");
+
+    /register used to default account_index to 0, so the first registration
+    linked wallet 0 and every registration after it reverted. The demo could
+    therefore hold exactly one patient, and the failure surfaced only as a
+    generic 400.
+
+    Scanning for a free wallet keeps the contract unchanged, so the
+    registerPatient gas figure the paper reports is unaffected.
+    """
+    for address in w3.eth.accounts:
+        linked = patient_registry.functions.getPatientByWallet(address).call()
+        if linked == b"\x00" * 32:
+            return address
+    return None
+
+
 def patient_id_to_bytes32(patient_id: str) -> bytes:
     """Convert a string patient ID to bytes32 for the contract."""
     return Web3.solidity_keccak(["string"], [patient_id])
@@ -480,8 +503,12 @@ def register_patient():
         {
             "patient_id": "patient_001",
             "metadata": { ... optional demographic fields ... },
-            "account_index": 0          // node account index to use as wallet
+            "account_index": 0          // optional; omit to auto-assign
         }
+
+    account_index is optional and normally should be omitted. The registry
+    binds one patient per wallet, so a fixed index can only ever register one
+    patient. When omitted, the first unlinked node account is used.
     """
     refusal = rate_limited("write")
     if refusal is not None:
@@ -490,7 +517,7 @@ def register_patient():
     data = request.get_json(silent=True) or {}
     patient_id = data.get("patient_id")
     metadata = data.get("metadata", {})
-    account_index = data.get("account_index", 0)
+    account_index = data.get("account_index")
 
     if not patient_id:
         return jsonify({"error": "patient_id is required"}), 400
@@ -517,7 +544,23 @@ def register_patient():
     # Prepare on-chain data
     pid_bytes32 = patient_id_to_bytes32(patient_id)
     metadata_hash = Web3.solidity_keccak(["string"], [json.dumps(metadata, sort_keys=True)])
-    wallet = get_account(account_index)
+
+    # One patient per wallet is a contract invariant, so the wallet has to be
+    # chosen rather than defaulted. An explicit index is still honoured, for
+    # the benchmarks and for callers that want a specific account.
+    if account_index is None:
+        wallet = next_unlinked_account()
+        if wallet is None:
+            return jsonify({
+                "error": "no unlinked wallet available",
+                "detail": (
+                    "every node account is already bound to a patient. "
+                    "Start the chain with more accounts to register more."
+                ),
+                "accounts": len(w3.eth.accounts),
+            }), 409
+    else:
+        wallet = get_account(account_index)
 
     try:
         tx_hash = patient_registry.functions.registerPatient(
