@@ -29,6 +29,7 @@ import sys
 
 from waitress import serve
 
+import config
 from app import app, print_banner
 
 # The launcher redirects stdout to a file or a minimized window, and Python
@@ -36,23 +37,41 @@ from app import app, print_banner
 # carries the sandbox logins, so it has to appear before the server blocks.
 sys.stdout.reconfigure(line_buffering=True)
 
-HOST = os.environ.get("BLOCKMEDCHAIN_HOST", "127.0.0.1")
-PORT = int(os.environ.get("BLOCKMEDCHAIN_PORT", "5555"))
+HOSTED = config.is_hosted()
+
+# Hosted, the platform's proxy fronts us, so we must bind every interface
+# inside the container and take the port it assigns. Locally, loopback.
+DEFAULT_HOST = "0.0.0.0" if HOSTED else "127.0.0.1"
+DEFAULT_PORT = "8080" if HOSTED else "5555"
+
+HOST = os.environ.get("BLOCKMEDCHAIN_HOST", DEFAULT_HOST)
+# PORT is the convention every platform sets. Honour it before our own name.
+PORT = int(
+    os.environ.get("PORT")
+    or os.environ.get("BLOCKMEDCHAIN_PORT")
+    or DEFAULT_PORT
+)
 
 # One thread per concurrent reader. A single-operator demo never needs many,
-# and each RSA unwrap is short.
-THREADS = int(os.environ.get("BLOCKMEDCHAIN_THREADS", "4"))
+# and each RSA unwrap is short. Hosted, a few more, since visitors overlap.
+THREADS = int(os.environ.get("BLOCKMEDCHAIN_THREADS", "8" if HOSTED else "4"))
+
+LOOPBACK = ("127.0.0.1", "localhost", "::1")
 
 
 def main():
     print_banner()
 
-    if HOST not in ("127.0.0.1", "localhost", "::1"):
+    if HOSTED:
+        print(f"Hosted mode: quotas and rate limits active, session cookie "
+              f"marked Secure, one proxy hop trusted.")
+    elif HOST not in LOOPBACK:
         print("=" * 70)
-        print(f"WARNING: binding to {HOST}, not loopback.")
-        print("This sandbox serves decrypted records and stores every patient")
-        print("private key on disk, behind a shared demo password. Do not")
-        print("expose it to a network you do not control.")
+        print(f"WARNING: binding to {HOST}, not loopback, "
+              f"and BLOCKMEDCHAIN_HOSTED is not set.")
+        print("This serves decrypted records and stores every patient private")
+        print("key on disk, behind a shared demo password, with no quotas and")
+        print("no rate limiting. Set BLOCKMEDCHAIN_HOSTED=1 or bind loopback.")
         print("=" * 70)
         print()
 

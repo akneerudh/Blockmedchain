@@ -36,11 +36,13 @@ from typing import Tuple
 
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey, RSAPrivateKey
 
+import config
 from ahe_dha import pipeline
 from ahe_dha.pipeline import SessionStore, load_chain, save_chain
 
-# Default storage root (relative to project dir)
-STORAGE_ROOT = Path(__file__).parent / "offchain_data"
+# Storage root. Resolved through config so a hosted deployment can point it
+# at a mounted volume; unset, it stays beside the source as it always did.
+STORAGE_ROOT = config.storage_root()
 
 #: Directory names under STORAGE_ROOT that are framework state, not patients.
 RESERVED_NAMES = {pipeline.SESSION_DIRNAME}

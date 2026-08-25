@@ -68,6 +68,19 @@
 
     <!-- Main -->
     <main class="main-content">
+        {% if hosted %}
+        <!-- Public deployment. Anyone can reach the upload form, so the
+             synthetic-data scope has to be stated where it cannot be missed,
+             not buried in the README. -->
+        <div class="demo-banner" role="note">
+            <strong>Public research demo.</strong>
+            This is a prototype running on a synthetic dataset. Records you
+            enter are stored on the server and are visible to anyone using
+            the demo.
+            <strong>Do not enter real patient information or anything about
+            a real person.</strong>
+        </div>
+        {% endif %}
         <header class="topbar">
             <div class="topbar-title">
                 <h1 class="site-title">BlockMedChain</h1>

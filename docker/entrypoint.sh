@@ -1,0 +1,74 @@
+#!/bin/sh
+# Bring up the chain, deploy if needed, then serve.
+#
+# Order matters. The app resolves its contracts at import time, so the chain
+# has to be listening and the contracts deployed before serve.py starts, or
+# every request would 503 until a restart.
+
+set -eu
+
+DATA_DIR="${BLOCKMEDCHAIN_DATA_DIR:-/data}"
+STATE_FILE="${DATA_DIR}/anvil_state.json"
+RPC="${BLOCKMEDCHAIN_RPC:-http://127.0.0.1:8545}"
+
+mkdir -p "${DATA_DIR}"
+
+echo "[entrypoint] data dir: ${DATA_DIR}"
+if [ ! -w "${DATA_DIR}" ]; then
+    echo "[entrypoint] FATAL: ${DATA_DIR} is not writable." >&2
+    echo "[entrypoint] Mount a volume there, or records cannot be stored." >&2
+    exit 1
+fi
+
+# Warn loudly if the data directory is not a mount. Without a volume the
+# container still runs, but every record entered dies with the container,
+# which is the opposite of what this deployment is for.
+if ! mount | grep -q " on ${DATA_DIR} "; then
+    echo "[entrypoint] WARNING: ${DATA_DIR} is not a mounted volume."
+    echo "[entrypoint] Stored records will be lost when this container stops."
+fi
+
+# --- chain -----------------------------------------------------------------
+# Loopback only. The chain has unlocked prefunded accounts and must never be
+# reachable from outside the container.
+#
+# --state loads the file if it exists and dumps on exit; --state-interval
+# also dumps periodically, so an ungraceful stop does not lose the
+# deployment along with every anchored hash.
+echo "[entrypoint] starting anvil"
+anvil \
+    --host 127.0.0.1 \
+    --port 8545 \
+    --chain-id 31337 \
+    --state "${STATE_FILE}" \
+    --state-interval 5 \
+    --silent &
+ANVIL_PID=$!
+
+# Stop the chain cleanly when the platform stops the container, so Anvil
+# gets the chance to write its final state dump.
+trap 'echo "[entrypoint] stopping anvil"; kill -TERM "${ANVIL_PID}" 2>/dev/null || true; wait "${ANVIL_PID}" 2>/dev/null || true' INT TERM
+
+echo "[entrypoint] waiting for ${RPC}"
+i=0
+until curl -fsS -X POST -H 'Content-Type: application/json' \
+        --data '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}' \
+        "${RPC}" > /dev/null 2>&1; do
+    i=$((i + 1))
+    if [ "${i}" -ge 60 ]; then
+        echo "[entrypoint] FATAL: anvil did not come up within 30s." >&2
+        exit 1
+    fi
+    sleep 0.5
+done
+echo "[entrypoint] chain up"
+
+# --- contracts -------------------------------------------------------------
+# Idempotent. Skips deployment when the recorded addresses still hold code,
+# which is the normal case for a restart against a persisted chain.
+echo "[entrypoint] ensuring contracts"
+python deploy_contracts.py
+
+# --- app -------------------------------------------------------------------
+echo "[entrypoint] starting the app"
+exec python serve.py

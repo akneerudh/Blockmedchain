@@ -1,0 +1,30 @@
+# Keep the build context small and keep local state out of the image.
+venv/
+node_modules/
+__pycache__/
+*.pyc
+.git/
+.claude/
+portfolio/
+
+# Local mutable state. The container uses a mounted volume instead.
+offchain_data/
+keys/
+instance/
+anvil_state.json
+deployed.json
+*.log
+
+# Build outputs are produced inside the image by the contracts stage.
+build/
+
+# Research assets, not needed to run the app.
+paper/
+results/
+healthcare_dataset.csv/
+healthcare_dataset.csv.zip
+bench_*.py
+plot_results.py
+verify_paper.py
+create_pptx.js
+test/

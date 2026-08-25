@@ -1,0 +1,18 @@
+# Default: let Git normalise text in the repo.
+* text=auto
+
+# These are read by a Linux container. CRLF would break them: a shebang line
+# ending "\r" makes the kernel look for an interpreter named "/bin/sh\r",
+# which fails with a bare "no such file or directory".
+*.sh text eol=lf
+docker/entrypoint.sh text eol=lf
+Dockerfile text eol=lf
+.dockerignore text eol=lf
+
+# PowerShell stays CRLF, since it is only ever run on Windows.
+*.ps1 text eol=crlf
+
+# Binary assets, never normalised.
+*.png binary
+*.pdf binary
+*.zip binary

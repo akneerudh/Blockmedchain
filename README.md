@@ -188,6 +188,94 @@ threaded and not meant to be left running.
 
 ---
 
+## Hosting it
+
+The demo ships as one Docker container carrying the compiled contracts, the
+Anvil binary and the app. A visitor needs a browser. An operator needs Docker.
+Nobody installs Foundry, Node or Python.
+
+```bash
+docker build -t blockmedchain .
+```
+
+```bash
+docker run -p 8080:8080 -v blockmedchain_data:/data blockmedchain
+```
+
+The volume is not optional. Everything mutable lives at `/data`: the records
+entered, the RSA keypairs, the anchor chain, the deployed contract addresses
+and the chain itself. Without the mount the container runs and then loses the
+lot when it stops. The entrypoint warns when `/data` is not a mount.
+
+### On Fly.io
+
+`fly.toml` is included. Edit `app` and `primary_region`, then:
+
+```bash
+fly launch --no-deploy
+```
+
+```bash
+fly volumes create blockmedchain_data --size 1 --region bom
+```
+
+```bash
+fly deploy
+```
+
+Any Docker host works the same way. Render, Railway and a plain VPS need no
+changes to the image, only their own volume and port wiring.
+
+### Do not run more than one instance
+
+The chain runs inside the container and writes to the volume, so two
+instances would each run their own Anvil against the same files and corrupt
+them. Keep the machine count at one. `fly.toml` is configured that way.
+
+### What changes in hosted mode
+
+`BLOCKMEDCHAIN_HOSTED=1` is set in the image and switches on the behaviour a
+public deployment needs:
+
+| Behaviour | Local | Hosted |
+|---|---|---|
+| Session cookie `Secure` | off | on |
+| Proxy headers trusted | no | one hop |
+| Synthetic-data banner | hidden | on every page |
+| Patient limit | none | 200 |
+| Records per patient | none | 50 |
+| Total records | none | 2000 |
+| Write rate | none | 30/min per caller |
+| Read rate | none | 120/min per caller |
+| Login rate | none | 10 per 5 min per caller |
+
+Quotas are off locally so the benchmarks are not distorted by them.
+
+### Environment
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `BLOCKMEDCHAIN_DATA_DIR` | project dir | Root for all mutable state |
+| `BLOCKMEDCHAIN_HOSTED` | unset | Enables the hosted behaviour above |
+| `BLOCKMEDCHAIN_RPC` | `http://127.0.0.1:8545` | Chain endpoint |
+| `BLOCKMEDCHAIN_SECRET_KEY` | generated | Session signing key |
+| `BLOCKMEDCHAIN_SANDBOX_PASSWORD` | `sandbox` | Shared demo password |
+| `PORT` | 8080 hosted, 5555 local | Listen port |
+
+### Contracts without Node
+
+`deploy_contracts.py` deploys from the compiled bytecode with web3.py and
+records the addresses in `<data_dir>/deployed.json`, keyed by chain id. It is
+idempotent: a restart against a persisted chain deploys nothing.
+
+Truffle is still what compiles the contracts, deliberately. Its exact solc
+settings produced the gas figures the paper reports and `verify_paper.py`
+asserts, so switching to a Python solc binding could change the bytecode and
+therefore those numbers. Node appears in the Docker build stage and nowhere
+in the running image.
+
+---
+
 ## Signing in
 
 Every API call is gated by a session, and the role on that session is what

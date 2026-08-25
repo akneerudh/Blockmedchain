@@ -35,6 +35,9 @@ from pathlib import Path
 from flask import Flask, request, jsonify, render_template, session
 from web3 import Web3
 
+import config
+import deploy_contracts
+import limits
 from auth import (
     SANDBOX_ACCOUNTS,
     current_identity,
@@ -80,7 +83,11 @@ from offchain_storage import (
 
 app = Flask(__name__)
 
-PROJECT_ROOT = Path(__file__).parent
+PROJECT_ROOT = config.PROJECT_ROOT
+
+# All mutable state lives under one root so a hosted deployment can put it on
+# a volume. Unset, this is the project directory. See config.py.
+DATA_ROOT = config.data_root()
 
 # ---------------------------------------------------------------------------
 # Sandbox hardening
@@ -93,7 +100,7 @@ PROJECT_ROOT = Path(__file__).parent
 # Signing key for the session cookie. Generated on first run and kept in
 # instance/secret_key so sessions survive a restart. Override in the
 # environment to pin it.
-_SECRET_PATH = PROJECT_ROOT / "instance" / "secret_key"
+_SECRET_PATH = config.instance_dir() / "secret_key"
 
 
 def _load_secret_key() -> str:
@@ -104,10 +111,12 @@ def _load_secret_key() -> str:
     if _SECRET_PATH.exists():
         return _SECRET_PATH.read_text(encoding="utf-8").strip()
     generated = secrets.token_hex(32)
-    _SECRET_PATH.parent.mkdir(exist_ok=True)
+    _SECRET_PATH.parent.mkdir(parents=True, exist_ok=True)
     _SECRET_PATH.write_text(generated, encoding="utf-8")
     return generated
 
+
+HOSTED = config.is_hosted()
 
 app.config.update(
     SECRET_KEY=_load_secret_key(),
@@ -118,10 +127,35 @@ app.config.update(
     # Lax stops the cookie riding along on cross-site POSTs, which is the
     # CSRF exposure that matters for a browser-driven demo.
     SESSION_COOKIE_SAMESITE="Lax",
-    # The sandbox is served over plain HTTP on loopback, so Secure would stop
-    # the cookie being set at all. Turn it on the moment this gets TLS.
-    SESSION_COOKIE_SECURE=False,
+    # Locally the app is plain HTTP on loopback, where Secure would stop the
+    # cookie being set at all. Hosted, TLS is terminated by the platform's
+    # proxy and the cookie must never travel in clear.
+    SESSION_COOKIE_SECURE=HOSTED,
 )
+
+if HOSTED:
+    # The platform terminates TLS and forwards over plain HTTP, so without
+    # this Flask sees http:// and the wrong peer address. ProxyFix rewrites
+    # scheme and remote_addr from the forwarding headers, which is what makes
+    # url_for produce https links and what makes the rate limiter key on the
+    # real client rather than on the proxy.
+    #
+    # x_for=1 trusts exactly one hop. Trusting more would let a client forge
+    # its own address by sending its own X-Forwarded-For.
+    from werkzeug.middleware.proxy_fix import ProxyFix
+
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+
+
+@app.context_processor
+def inject_deployment_context():
+    """Expose deployment scope to every template.
+
+    The synthetic-data banner only renders on a public deployment, so the
+    local sandbox stays uncluttered while the hosted one carries the warning
+    on every page.
+    """
+    return {"hosted": HOSTED}
 
 
 def safe_error(exc, message, status=400, **extra):
@@ -162,8 +196,8 @@ DEFAULT_REQUESTER = {
 key_store: dict = {}
 
 # Key files directory
-KEYS_DIR = PROJECT_ROOT / "keys"
-KEYS_DIR.mkdir(exist_ok=True)
+KEYS_DIR = config.keys_dir()
+KEYS_DIR.mkdir(parents=True, exist_ok=True)
 
 
 # ---------------------------------------------------------------------------
@@ -171,7 +205,17 @@ KEYS_DIR.mkdir(exist_ok=True)
 # ---------------------------------------------------------------------------
 
 def load_contract(name: str):
-    """Load a deployed Truffle contract by name.
+    """Load a deployed contract by name.
+
+    Addresses come from two places, checked in that order:
+
+    1. <data_root>/deployed.json, written by deploy_contracts.py. This is the
+       hosted path. The artifacts are baked into the image and are therefore
+       reset on every deploy, while the chain lives on a mounted volume, so
+       the address has to be recorded beside the chain rather than beside the
+       code.
+    2. The artifact's own networks key, written by `truffle migrate`. This is
+       the local path and is unchanged.
 
     A Truffle artifact accumulates one networks entry per chain the project
     has ever been migrated to, and it never removes stale ones. Switching
@@ -179,19 +223,31 @@ def load_contract(name: str):
     hold nothing, so picking the last key blindly loads a contract that is
     not there and fails later with a confusing decode error.
 
-    This checks that an address actually holds code on the connected chain,
-    newest entry first, and only returns one that does.
+    Either way, an address is only returned once it is confirmed to hold code
+    on the connected chain.
     """
     artifact_path = PROJECT_ROOT / "build" / "contracts" / f"{name}.json"
     with open(artifact_path) as f:
         artifact = json.load(f)
 
     abi = artifact["abi"]
-    networks = artifact.get("networks", {})
+    networks = dict(artifact.get("networks", {}))
+
+    # The address book wins, since it is the one that tracks the live chain.
+    try:
+        chain_id = str(w3.eth.chain_id)
+        recorded = deploy_contracts.load_deployed().get(chain_id, {})
+        if name in recorded:
+            networks[f"deployed.json:{chain_id}"] = {"address": recorded[name]}
+    except Exception:
+        # No chain, or no address book. The artifact path still applies, and
+        # the loop below reports unreachability properly.
+        pass
+
     if not networks:
         raise RuntimeError(
             f"Contract {name} has not been deployed yet. "
-            f"Run: npx truffle migrate --network development"
+            f"Run: python deploy_contracts.py"
         )
 
     checked = []
@@ -204,18 +260,16 @@ def load_contract(name: str):
             # rather than handing back a contract that cannot be called.
             raise RuntimeError(
                 f"Cannot reach a chain at {RPC_URL} to load {name}. "
-                f"Start Anvil, then run: "
-                f"npx truffle migrate --network development"
+                f"Start Anvil, then run: python deploy_contracts.py"
             )
         checked.append(f"{network_id}:{address}")
         if has_code:
             return w3.eth.contract(address=address, abi=abi)
 
     raise RuntimeError(
-        f"{name} has artifact entries {', '.join(checked)} but none of those "
-        f"addresses hold code on the chain at {RPC_URL}. The artifacts are "
-        f"from an earlier chain. Run: "
-        f"npx truffle migrate --reset --network development"
+        f"{name} has recorded addresses {', '.join(checked)} but none of "
+        f"those hold code on the chain at {RPC_URL}. They are from an earlier "
+        f"chain. Run: python deploy_contracts.py"
     )
 
 
@@ -259,6 +313,42 @@ def handle_chain_unavailable(exc):
     }), 503
 
 
+def quota_refusal(exc):
+    """Render a QuotaError as a 429, with the numbers behind the decision."""
+    payload = {"error": exc.message}
+    if exc.detail:
+        payload.update(exc.detail)
+    return jsonify(payload), 429
+
+
+def rate_limited(bucket):
+    """Return a 429 response when the caller has exhausted this bucket.
+
+    Callers are keyed by signed-in username where there is one, falling back
+    to the peer address. Behind a proxy, ProxyFix has already rewritten
+    remote_addr from X-Forwarded-For, so this is the real client.
+    """
+    identity = current_identity()
+    caller = identity["username"] if identity else (request.remote_addr or "anon")
+    wait = limits.limiter.check(bucket, caller)
+    if wait:
+        response = jsonify({
+            "error": "rate limit exceeded",
+            "detail": f"too many {bucket} requests, retry in {wait}s",
+            "retry_after": wait,
+        })
+        response.headers["Retry-After"] = str(wait)
+        return response, 429
+    return None
+
+
+def corpus_counts():
+    """Current patient and record totals, for the hosted quotas."""
+    patients = list(patient_dirs(STORAGE_ROOT))
+    total = sum(len(list(d.glob("*.json"))) for d in patients)
+    return len(patients), total
+
+
 def get_account(index: int = 0) -> str:
     """Get an unlocked node account by index."""
     return w3.eth.accounts[index]
@@ -282,8 +372,36 @@ def hash_to_bytes32(hex_hash: str) -> bytes:
 # Helpers: key management
 # ---------------------------------------------------------------------------
 
+def load_existing_keys(patient_id: str):
+    """Return an existing keypair, or None. Never creates one.
+
+    The read path must use this. get_or_create_keys writes two PEM files for
+    any id it has not seen, and patient_id arrives in the URL, so calling it
+    from /retrieve turned a loop over random ids into unbounded disk growth.
+    A read of a patient that does not exist is a 404, not a reason to mint
+    key material.
+    """
+    if patient_id in key_store:
+        return key_store[patient_id]
+
+    pub_path = KEYS_DIR / f"{patient_id}_pub.pem"
+    priv_path = KEYS_DIR / f"{patient_id}_priv.pem"
+    if not (pub_path.exists() and priv_path.exists()):
+        return None
+
+    key_store[patient_id] = {
+        "private_key": load_private_key(priv_path.read_bytes()),
+        "public_key": load_public_key(pub_path.read_bytes()),
+    }
+    return key_store[patient_id]
+
+
 def get_or_create_keys(patient_id: str):
-    """Get existing or generate new RSA key pair for a patient."""
+    """Get existing or generate new RSA key pair for a patient.
+
+    Only the write paths may call this, and only after the patient id has
+    been validated and the patient quota checked.
+    """
     if patient_id in key_store:
         return key_store[patient_id]
 
@@ -319,6 +437,10 @@ def login():
     never from the request, which is what stops a caller asserting its own
     identity. See auth.py.
     """
+    refusal = rate_limited("login")
+    if refusal is not None:
+        return refusal
+
     data = request.get_json(silent=True) or {}
     identity = verify_credentials(data.get("username"), data.get("password"))
 
@@ -362,7 +484,11 @@ def register_patient():
             "account_index": 0          // node account index to use as wallet
         }
     """
-    data = request.get_json()
+    refusal = rate_limited("write")
+    if refusal is not None:
+        return refusal
+
+    data = request.get_json(silent=True) or {}
     patient_id = data.get("patient_id")
     metadata = data.get("metadata", {})
     account_index = data.get("account_index", 0)
@@ -370,7 +496,21 @@ def register_patient():
     if not patient_id:
         return jsonify({"error": "patient_id is required"}), 400
 
+    try:
+        patient_id = limits.validate_patient_id(patient_id)
+    except limits.QuotaError as exc:
+        return jsonify({"error": exc.message}), 400
+
     require_contracts()
+
+    # Registering a patient mints a keypair and a directory, so the corpus
+    # quota is checked before anything is written.
+    if load_existing_keys(patient_id) is None:
+        patient_count, _ = corpus_counts()
+        try:
+            limits.check_new_patient(patient_count)
+        except limits.QuotaError as exc:
+            return quota_refusal(exc)
 
     # Generate RSA keys for this patient
     keys = get_or_create_keys(patient_id)
@@ -410,15 +550,35 @@ def upload_record():
             "provider_account_index": 1     // node account index for the provider
         }
     """
-    data = request.get_json()
+    refusal = rate_limited("write")
+    if refusal is not None:
+        return refusal
+
+    data = request.get_json(silent=True) or {}
     patient_id = data.get("patient_id")
     record = data.get("record")
     provider_index = data.get("provider_account_index", 1)
 
     if not patient_id or not record:
         return jsonify({"error": "patient_id and record are required"}), 400
+    if not isinstance(record, dict):
+        return jsonify({"error": "record must be an object"}), 400
+
+    try:
+        patient_id = limits.validate_patient_id(patient_id)
+    except limits.QuotaError as exc:
+        return jsonify({"error": exc.message}), 400
 
     require_contracts()
+
+    patient_count, total_records = corpus_counts()
+    own_records = len(list_patient_records(patient_id))
+    try:
+        if load_existing_keys(patient_id) is None:
+            limits.check_new_patient(patient_count)
+        limits.check_new_record(own_records, total_records)
+    except limits.QuotaError as exc:
+        return quota_refusal(exc)
 
     keys = get_or_create_keys(patient_id)
 
@@ -509,9 +669,21 @@ def retrieve(patient_id, record_id):
     A refused read returns 403 with the full decision, so the caller can see
     both the request weight and the threshold the record demanded.
     """
+    refusal = rate_limited("read")
+    if refusal is not None:
+        return refusal
+
+    try:
+        patient_id = limits.validate_patient_id(patient_id)
+    except limits.QuotaError as exc:
+        return jsonify({"error": exc.message}), 400
+
     require_contracts()
 
-    keys = get_or_create_keys(patient_id)
+    # A read never creates key material. An unknown patient is a 404.
+    keys = load_existing_keys(patient_id)
+    if keys is None:
+        return jsonify({"error": "Patient not found"}), 404
 
     requester = requester_for(
         current_identity(),
@@ -592,6 +764,10 @@ def grant_access():
             "provider_address": "0x..."
         }
     """
+    refusal = rate_limited("write")
+    if refusal is not None:
+        return refusal
+
     data = request.get_json(silent=True) or {}
     patient_id = data.get("patient_id")
     patient_index = data.get("patient_account_index", 0)
@@ -638,6 +814,10 @@ def revoke_access():
             "provider_address": "0x..."
         }
     """
+    refusal = rate_limited("write")
+    if refusal is not None:
+        return refusal
+
     data = request.get_json(silent=True) or {}
     patient_id = data.get("patient_id")
     patient_index = data.get("patient_account_index", 0)

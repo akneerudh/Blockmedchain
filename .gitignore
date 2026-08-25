@@ -17,3 +17,5 @@ portfolio/
 instance/
 # Local Anvil chain state. Machine-specific, and holds the deployment.
 anvil_state.json
+# Deployed contract addresses, per chain. Local state.
+deployed.json

@@ -1,0 +1,60 @@
+# Fly.io deployment for the BlockMedChain demo.
+#
+# Chosen as the default because this is one stateful container that needs a
+# persistent disk, and Fly gives that plus TLS and a hostname without extra
+# services. Nothing here is load bearing for the app: the Dockerfile runs
+# unchanged on Render, Railway, or your own box with docker run.
+#
+#   fly launch --no-deploy      once, to claim the app name
+#   fly volumes create blockmedchain_data --size 1 --region bom
+#   fly deploy
+#
+# Change app and primary_region before the first deploy.
+
+app = "blockmedchain"
+primary_region = "bom"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  BLOCKMEDCHAIN_DATA_DIR = "/data"
+  BLOCKMEDCHAIN_HOSTED = "1"
+  PORT = "8080"
+
+# Every record entered lives here. Without this mount the container still
+# runs, but the corpus dies with it, and the whole point of hosting is that
+# entered data persists.
+[[mounts]]
+  source = "blockmedchain_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+
+  # The chain and the anchor state are in-process and on a single disk, so
+  # this must not scale beyond one machine. Two instances would each run
+  # their own Anvil against the same volume and corrupt it.
+  auto_stop_machines = "suspend"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 40
+    hard_limit = 80
+
+# A single shared machine. Do not raise the count: see the note above.
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
+  cpus = 1
+
+[checks.health]
+  type = "http"
+  port = 8080
+  path = "/api/status"
+  interval = "30s"
+  timeout = "5s"
+  grace_period = "40s"

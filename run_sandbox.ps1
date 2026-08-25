@@ -97,39 +97,19 @@ if (Test-RpcUp) {
 }
 
 # --- contracts -------------------------------------------------------------
-# Ask the chain whether the artifact addresses still hold code. This is the
-# same check app.py makes, so if it passes here the app will load cleanly.
-$needsMigrate = & $Venv -c @"
-import json, sys
-from pathlib import Path
-from web3 import Web3
-
-w3 = Web3(Web3.HTTPProvider('$RpcUrl'))
-for name in ('PatientRegistry', 'EHRStorage', 'AccessControl'):
-    art = Path('build/contracts') / (name + '.json')
-    if not art.exists():
-        print('yes'); sys.exit()
-    nets = json.loads(art.read_text()).get('networks', {})
-    if not nets:
-        print('yes'); sys.exit()
-    live = False
-    for entry in nets.values():
-        addr = Web3.to_checksum_address(entry['address'])
-        if w3.eth.get_code(addr) not in (b'', b'0x'):
-            live = True
-            break
-    if not live:
-        print('yes'); sys.exit()
-print('no')
-"@
-
-if ($needsMigrate.Trim() -eq "yes") {
-    Write-Output "Contracts not present on this chain. Migrating."
-    & (Join-Path $root "node_modules\.bin\truffle.cmd") migrate --reset --network development
-    if ($LASTEXITCODE -ne 0) { throw "truffle migrate failed." }
-} else {
-    Write-Output "Contracts already deployed on this chain. Skipping migrate."
+# deploy_contracts.py handles this: it skips any contract whose recorded
+# address still holds code, and deploys the rest from the compiled bytecode
+# using web3.py. Truffle is only needed to *compile*, not to deploy, so a
+# normal run touches Node not at all.
+if (-not (Test-Path (Join-Path $root "build\contracts\PatientRegistry.json"))) {
+    Write-Output "No compiled artifacts. Compiling with Truffle (needs Node)."
+    & (Join-Path $root "node_modules\.bin\truffle.cmd") compile
+    if ($LASTEXITCODE -ne 0) { throw "truffle compile failed." }
 }
+
+$env:BLOCKMEDCHAIN_RPC = $RpcUrl
+& $Venv (Join-Path $root "deploy_contracts.py")
+if ($LASTEXITCODE -ne 0) { throw "contract deployment failed." }
 
 if ($ChainOnly) {
     Write-Output "Chain ready. Skipping the web app (-ChainOnly)."

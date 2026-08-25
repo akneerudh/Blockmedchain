@@ -1259,3 +1259,24 @@ select.input {
     gap: 10px;
     margin-top: 22px;
 }
+
+/* ============================================================
+   Public deployment banner
+   ============================================================
+   Renders only when BLOCKMEDCHAIN_HOSTED is set. The upload form is
+   reachable by anyone on a hosted deployment, so the synthetic-data scope
+   is stated on every page rather than left to the README.
+*/
+
+.demo-banner {
+    padding: 11px 32px;
+    background: var(--warning-light);
+    border-bottom: 1px solid var(--border);
+    color: var(--text-1);
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.demo-banner strong {
+    font-weight: 600;
+}
