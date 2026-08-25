@@ -19,8 +19,28 @@ FROM node:20-slim AS contracts
 WORKDIR /src
 
 # Dependencies first, so edits to the contracts do not invalidate the layer.
-COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
+#
+# `npm install`, not `npm ci`, and deliberately without the lock file.
+#
+# package-lock.json was generated on macOS and records two fsevents entries.
+# node_modules/fsevents is flagged optional and npm skips it, but
+# node_modules/ganache/node_modules/fsevents is not flagged, so `npm ci`
+# replays it as a hard dependency and dies on Linux:
+#
+#     npm error code EBADPLATFORM
+#     Unsupported platform for fsevents@2.3.2: wanted {"os":"darwin"}
+#
+# --omit=optional does not help, because the offending entry is not marked
+# optional. `npm install` re-resolves against the real platform instead of
+# replaying the lock, and drops fsevents correctly.
+#
+# Losing the lock file costs less than it appears: this stage exists only to
+# run `truffle compile`, and the bytecode is determined by solc 0.8.21, which
+# truffle-config.js pins and downloads itself. Truffle's own dependency tree
+# does not affect the compiled output, so the gas figures the paper reports
+# are unaffected.
+COPY package.json ./
+RUN npm install --omit=optional --no-audit --no-fund
 
 COPY truffle-config.js ./
 COPY contracts ./contracts

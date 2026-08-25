@@ -47,7 +47,10 @@ pydantic_core==2.46.3
 pyparsing==3.3.2
 python-dateutil==2.9.0.post0
 pyunormalize==17.0.0
-pywin32==311
+# web3 pulls this in on Windows only. pip freeze records it without the
+# marker, which breaks any Linux install (the container, CI, a colleague on
+# macOS) because pywin32 has no non-Windows distribution.
+pywin32==311; sys_platform == "win32"
 regex==2026.4.4
 requests==2.33.1
 rlp==4.1.0
