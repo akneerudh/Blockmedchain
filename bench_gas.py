@@ -42,6 +42,7 @@ chain's addresses behind in the artifacts.
 
 import argparse
 import csv
+import hashlib
 import json
 import os
 import statistics
@@ -106,11 +107,27 @@ def deployed_contract(w3, name):
     confusing decode error.
     """
     artifact = load_artifact(name)
-    networks = artifact.get("networks", {})
+    networks = dict(artifact.get("networks", {}))
+
+    # Prefer the address book written by deploy_contracts.py, matching what
+    # app.py does. Truffle's migrate step no longer runs on Node 24, since its
+    # bundled uws native module has no build for that ABI, so the artifacts'
+    # own networks key can be stale or absent while the contracts are in fact
+    # deployed. Reading the book keeps the benchmark independent of Node.
+    try:
+        import deploy_contracts
+
+        chain_id = str(w3.eth.chain_id)
+        recorded = deploy_contracts.load_deployed().get(chain_id, {})
+        if name in recorded:
+            networks[f"deployed.json:{chain_id}"] = {"address": recorded[name]}
+    except Exception:
+        pass
+
     if not networks:
         raise SetupError(
             f"{name} has never been deployed.\n"
-            f"  Run: npx truffle migrate --network development"
+            f"  Run: python deploy_contracts.py"
         )
 
     network_id = list(networks.keys())[-1]
@@ -122,7 +139,7 @@ def deployed_contract(w3, name):
             f"but that address holds no code on the running chain.\n"
             f"  The artifacts are from an earlier chain, which is expected "
             f"after switching node software.\n"
-            f"  Run: npx truffle migrate --reset --network development"
+            f"  Run: python deploy_contracts.py"
         )
 
     return w3.eth.contract(address=address, abi=artifact["abi"])
@@ -390,6 +407,25 @@ def run_benchmark(w3, samples):
         ).transact({"from": wallet})
         log.record_tx(w3, "AccessControl", "revokeAccess", tx)
 
+    # -- publishAnchorHead -------------------------------------------------
+    # AHE-DHA parameter 3. The head attests to the whole chain behind it, so
+    # this runs once per anchor interval rather than once per record. The
+    # first publication writes a cold storage slot and costs several times
+    # what later ones do, so both are measured and reported separately.
+    print("  measuring publishAnchorHead")
+    for i in range(min(samples, 6)):
+        head = hashlib.sha256(f"bench_anchor_head_{i}".encode()).digest()
+        tx = storage.functions.publishAnchorHead(head, i + 1).transact(
+            {"from": accounts[0]}
+        )
+        log.record_tx(
+            w3, "EHRStorage", "publishAnchorHead", tx,
+            note=(
+                f"anchor index {i + 1}, "
+                + ("first publication, cold slot" if i == 0 else "warm slot")
+            ),
+        )
+
     # -- view functions ---------------------------------------------------
     # Calls cost nothing. Recorded at zero, with the estimate as the note so
     # the comparison against write cost is visible.
@@ -401,6 +437,7 @@ def run_benchmark(w3, samples):
             _b32("bench_rec_00000"))),
         ("AccessControl", "hasAccess", access.functions.hasAccess(
             _b32(patient_id), provider_pool[0])),
+        ("EHRStorage", "getAnchorHead", storage.functions.getAnchorHead()),
     ]
     for contract_name, function_name, call in views:
         try:

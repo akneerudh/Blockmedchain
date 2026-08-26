@@ -168,25 +168,46 @@ outcome, so regulation sensitivity is also unexercised here.
 
 | Contract | Operation | n | Mean gas | Std dev |
 |---|---|---:|---:|---:|
-| EHRStorage | deploy | 1 | 499,665 | — |
+| EHRStorage | deploy | 1 | 633,778 | — |
 | AccessControl | deploy | 1 | 466,048 | — |
 | PatientRegistry | deploy | 1 | 312,483 | — |
-| EHRStorage | uploadRecord | 18 | 238,469 | 6.17 |
-| PatientRegistry | registerPatient | 6 | 143,558 | 6,981 |
-| AccessControl | grantAccess | 6 | 90,988 | 6,982 |
-| AccessControl | revokeAccess | 6 | 38,997 | 4.90 |
-| PatientRegistry | updateMetadata | 6 | 33,600 | 4.90 |
-| all | view functions | 3 | 0 | — |
+| EHRStorage | uploadRecord | 15 | 238,469 | 4.97 |
+| PatientRegistry | registerPatient | 5 | 144,128 | 7,647 |
+| AccessControl | grantAccess | 5 | 91,558 | 7,649 |
+| EHRStorage | publishAnchorHead | 5 | 68,427 | 49,636 |
+| AccessControl | revokeAccess | 5 | 38,997 | 5.37 |
+| PatientRegistry | updateMetadata | 5 | 33,600 | 5.37 |
+| all | view functions | 4 | 0 | — |
+
+`EHRStorage` deployment rose from 499,665 gas to 633,778 when
+`publishAnchorHead`, `getAnchorHead` and `verifyAnchorHead` were added, an
+increase of 134,113 gas paid once at deployment. `uploadRecord` is unchanged,
+because the anchor head is published by a separate function rather than folded
+into the write path.
+
+### Anchor head publication
+
+| Publication | Gas |
+|---|---:|
+| First, cold storage slot | 157,218 |
+| Subsequent, warm slot | 46,229 |
+| Mean over 5 samples | 68,427 |
+
+Publishing the head costs **less than a fifth of a record write** once the slot
+is warm, and it runs once per anchor interval rather than once per record. At
+the LOW tier interval of ten records that is 4,623 gas amortised per record,
+against 238,469 to write the record itself. The wide standard deviation is
+expected and not noise: it is the one-off cost of the first storage write.
 
 ### Gas is independent of sensitivity tier
 
 | Tier | n | Mean gas |
 |---|---:|---:|
-| LOW | 6 | 238,467 |
-| MEDIUM | 6 | 238,471 |
-| HIGH | 6 | 238,469 |
+| LOW | 5 | 238,466 |
+| MEDIUM | 5 | 238,469 |
+| HIGH | 5 | 238,471 |
 
-**Spread across tiers: 4 gas**, or 0.002 % of a 238,469-gas transaction.
+**Spread across tiers: 5 gas**, or 0.002 % of a 238,469-gas transaction.
 Encryption strength scales with sensitivity while on-chain cost does not,
 because only a 32-byte hash reaches the chain irrespective of what was
 encrypted. This is the one place where the adaptive design is cleanly
@@ -199,8 +220,8 @@ are exercised.
 
 ### Gas does scale with storage reference length
 
-`uploadRecord` ranges from 215,687 to 376,444 gas (mean 278,842, std dev
-64,307) as the storage reference string grows from 32 to 256 characters. The
+`uploadRecord` ranges from 215,687 to 376,444 gas (mean 278,839, std dev
+65,822) as the storage reference string grows from 32 to 256 characters. The
 tier-independence result above holds the reference length constant. Deployments
 should keep storage references short; the constant-cost claim applies to record
 sensitivity, not to reference length.

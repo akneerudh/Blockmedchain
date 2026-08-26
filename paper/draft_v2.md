@@ -4,7 +4,7 @@
 > design as it stood before the implementation and the benchmark suite were
 > finished. Every quantitative claim below is produced by `bench_crypto.py` or
 > `bench_gas.py`, read from the CSVs in `results/`, and re-checked by
-> `verify_paper.py` (46 assertions, all passing). Section 15 lists what changed
+> `verify_paper.py` (49 assertions, all passing). Section 15 lists what changed
 > from draft 1 and why.
 
 D. Sharan Tej, Anirudh Kottakota, S. Shreyas
@@ -46,7 +46,7 @@ Deriving record keys from a session secret rather than wrapping each key
 individually reduces read-path RSA cost by **34x to 66x**, widening with record
 count; ingesting the full corpus costs **56 RSA wrap operations instead of
 55,500**. On-chain cost is **238,469 gas** per record write and varies by only
-**4 gas across sensitivity tiers**, confirming that encryption strength scales
+**5 gas across sensitivity tiers**, confirming that encryption strength scales
 with sensitivity while on-chain cost does not, since only a 32-byte hash reaches
 the chain. Verifying a 10,000-anchor history takes 22 ms, making full-history
 checking cheap enough to run on every read.
@@ -352,13 +352,22 @@ altered ciphertext hash, timestamp, patient id, stored anchor, stored previous
 anchor, or an out-of-sequence index. Chain state is persisted to disk, so tamper
 detection survives a restart.
 
-**An honest note on the current implementation.** The anchor head is computed,
-chained and persisted, and the tier policy determines when publication is due.
-It is not yet written to the chain: `EHRStorage.sol` exposes no method to accept
-an anchor head. The per-record digest *is* on-chain and integrity verification
-against it works, so tamper evidence for individual records holds today. The
-efficiency argument for publishing only the head is at present architectural.
-This is listed in Section 14 and Section 16.
+**Publication and monotonicity.** `EHRStorage.publishAnchorHead(head, index)`
+records the head on-chain, and `getAnchorHead` and `verifyAnchorHead` expose it
+for checking. The contract requires the index to strictly increase. Without
+that, anyone able to send a transaction could replace the head with an earlier
+but still internally valid one and thereby re-legitimise a truncated history;
+monotonicity makes the published head append-only. A zero head is refused.
+
+This matters because a truncated local chain still verifies internally: drop
+the last N records and every remaining link is consistent. Only comparison
+against the published head detects it, which is why the chain endpoint reports
+the local head, the on-chain head, and the difference between their indices.
+
+Publication is deliberately not folded into `uploadRecord`. Doing so would
+charge every write for a publication the tier interval may not call for, which
+is precisely the cost the interval exists to avoid. Section 11.8 reports both
+costs.
 
 ### 6.4 Parameter 4: Access Sensitivity Weights
 
@@ -679,25 +688,46 @@ so regulation sensitivity is also unexercised here.
 
 | Contract | Operation | n | Mean gas | Std dev |
 |---|---|---:|---:|---:|
-| EHRStorage | deploy | 1 | 499,665 | — |
+| EHRStorage | deploy | 1 | 633,778 | — |
 | AccessControl | deploy | 1 | 466,048 | — |
 | PatientRegistry | deploy | 1 | 312,483 | — |
-| EHRStorage | uploadRecord | 18 | 238,469 | 6.17 |
-| PatientRegistry | registerPatient | 6 | 143,558 | 6,981 |
-| AccessControl | grantAccess | 6 | 90,988 | 6,982 |
-| AccessControl | revokeAccess | 6 | 38,997 | 4.90 |
-| PatientRegistry | updateMetadata | 6 | 33,600 | 4.90 |
-| all | view functions | 3 | 0 | — |
+| EHRStorage | uploadRecord | 15 | 238,469 | 4.97 |
+| PatientRegistry | registerPatient | 5 | 144,128 | 7,647 |
+| AccessControl | grantAccess | 5 | 91,558 | 7,649 |
+| EHRStorage | publishAnchorHead | 5 | 68,427 | 49,636 |
+| AccessControl | revokeAccess | 5 | 38,997 | 5.37 |
+| PatientRegistry | updateMetadata | 5 | 33,600 | 5.37 |
+| all | view functions | 4 | 0 | — |
+
+**Anchor head publication**
+
+| Publication | Gas |
+|---|---:|
+| First, cold storage slot | 157,218 |
+| Subsequent, warm slot | 46,229 |
+| Mean over 5 samples | 68,427 |
+
+Publishing the head costs less than a fifth of a record write once the slot is
+warm, and runs once per anchor interval rather than once per record. At the LOW
+interval of ten records that is 4,623 gas amortised per record against 238,469
+to write the record. The wide standard deviation is the one-off cold storage
+write, not noise.
+
+`EHRStorage` deployment rose from 499,665 to 633,778 gas when the anchor head
+functions were added, 134,113 gas paid once. `uploadRecord` is unchanged,
+because publication is a separate function rather than folded into the write
+path: folding it in would charge every write for a publication the tier policy
+may not call for.
 
 **Gas is independent of sensitivity tier**
 
 | Tier | n | Mean gas |
 |---|---:|---:|
-| LOW | 6 | 238,467 |
-| MEDIUM | 6 | 238,471 |
-| HIGH | 6 | 238,469 |
+| LOW | 5 | 238,466 |
+| MEDIUM | 5 | 238,469 |
+| HIGH | 5 | 238,471 |
 
-**Spread across tiers: 4 gas**, or 0.002 % of a 238,469-gas transaction.
+**Spread across tiers: 5 gas**, or 0.002 % of a 238,469-gas transaction.
 Encryption strength scales with sensitivity while on-chain cost does not,
 because only a 32-byte hash reaches the chain irrespective of what was
 encrypted. This is the one place the adaptive design is cleanly demonstrated on
@@ -708,7 +738,7 @@ All three tiers appear here while Section 11.1 reports zero LOW records: the gas
 benchmark constructs a synthetic record per tier so all three are exercised.
 
 **Gas does scale with storage reference length.** `uploadRecord` ranges from
-215,687 to 376,444 gas (mean 278,842, std dev 64,307) as the reference string
+215,687 to 376,444 gas (mean 278,839, std dev 65,822) as the reference string
 grows from 32 to 256 characters. The tier-independence result holds reference
 length constant. Deployments should keep references short; the constant-cost
 claim applies to record sensitivity, not to reference length.
@@ -778,12 +808,6 @@ verified by unit tests* but **not demonstrated on real data by this
 experiment.** Establishing it requires either a corpus with realistic
 missingness or thresholds recalibrated to the observed distribution.
 
-**The anchor head is not yet published on-chain.** Anchors are computed, chained
-and persisted, and publication cadence is determined, but `EHRStorage.sol`
-exposes no method to accept a head. Per-record digests are on-chain and
-integrity checking against them works; the efficiency argument for head-only
-publication is architectural at present.
-
 **Single-machine, single-run measurements.** All timings come from one run on
 one laptop. No confidence intervals are reported. The anomaly in Section 11.6 is
 a concrete instance of what this cannot distinguish from noise.
@@ -827,14 +851,13 @@ data, so nothing here speaks to deployment readiness on its own.
 | Hash-chain persistence listed as future work | Implemented |
 | Record count to be reported | 55,500 |
 | One figure | Nine figures |
-| — (absent) | 34x–66x RSA saving; 238,469 gas with 4 gas spread; tier-driven cadence; 22 ms full-history verification; the negative result in 11.1 |
+| Anchor head never reached the chain | `publishAnchorHead` added, with a monotonic index; deploy gas 499,665 to 633,778 |
+| — (absent) | 34x–66x RSA saving; 238,469 gas with 5 gas spread; tier-driven cadence; 22 ms full-history verification; the negative result in 11.1 |
 
 ---
 
 ## 16. Future Work
 
-- Add an `EHRStorage` method accepting the anchor head, completing the
-  head-only publication argument.
 - Move private-key custody to the patient.
 - Evaluate on a corpus with realistic field missingness, or recalibrate
   thresholds to the observed distribution, so adaptive tiering can be
@@ -860,15 +883,14 @@ The measured results support two claims and qualify a third. Deriving record
 keys from a session secret reduces read-path RSA cost by 34x to 66x and holds
 stored key material constant, and ingesting 55,500 records costs 56 wrap
 operations rather than 55,500. On-chain cost is invariant to sensitivity, at
-238,469 gas with a 4-gas spread across tiers, because only a digest reaches the
+238,469 gas with a 5-gas spread across tiers, because only a digest reaches the
 chain. The third claim, that protection tracks sensitivity, is implemented and
 unit-tested but not demonstrated on this corpus, because every record is
 complete and no record reaches the lowest tier.
 
-This remains a prototype. Publishing the anchor head on-chain, moving key
-custody to the patient, evaluating on a corpus that exercises the tiering, and
-validating the access weights are all necessary before the design could be
-called deployment-ready.
+This remains a prototype. Moving key custody to the patient, evaluating on a
+corpus that exercises the tiering, and validating the access weights are all
+necessary before the design could be called deployment-ready.
 
 ---
 

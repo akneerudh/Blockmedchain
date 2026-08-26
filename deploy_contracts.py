@@ -96,6 +96,31 @@ def has_code(w3: Web3, address: str) -> bool:
         return False
 
 
+def code_matches(w3: Web3, address: str, artifact: dict) -> bool:
+    """True when the deployed code is the code we would deploy now.
+
+    Checking only that *some* code exists is not enough once a contract
+    changes. Adding publishAnchorHead to EHRStorage left every persisted chain
+    holding the previous bytecode at the recorded address, so a restart would
+    silently keep serving a contract without the new function, and the failure
+    would surface much later as an unexplained revert.
+
+    Compares against deployedBytecode, the runtime code, not bytecode, which
+    is the constructor-carrying creation code and never appears on-chain.
+    Metadata differences make this conservative rather than exact: a false
+    mismatch costs one redeployment, a false match costs a confusing bug.
+    """
+    expected = artifact.get("deployedBytecode") or ""
+    if not expected or expected == "0x":
+        # Nothing to compare against, so fall back to presence.
+        return has_code(w3, address)
+    try:
+        actual = w3.eth.get_code(Web3.to_checksum_address(address)).hex()
+    except Exception:
+        return False
+    return actual.lower().lstrip("0x") == expected.lower().lstrip("0x")
+
+
 def deploy_one(w3: Web3, name: str, deployer: str, args=()) -> str:
     """Deploy one contract and return its address."""
     artifact = load_artifact(name)
@@ -125,12 +150,31 @@ def ensure_deployed(rpc_url=None) -> dict:
     book = load_deployed()
     current = dict(book.get(chain_id, {}))
 
-    # Everything already present and backed by real code? Nothing to do.
-    if all(
-        name in current and has_code(w3, current[name]) for name in CONTRACTS
-    ):
+    def is_current(name):
+        return name in current and code_matches(
+            w3, current[name], load_artifact(name)
+        )
+
+    # Everything present and matching the compiled code? Nothing to do.
+    if all(is_current(name) for name in CONTRACTS):
         print(f"Contracts already deployed on chain {chain_id}. Nothing to do.")
         return current
+
+    stale = [
+        name for name in CONTRACTS
+        if name in current and has_code(w3, current[name])
+        and not is_current(name)
+    ]
+    if stale:
+        print(
+            "WARNING: "
+            + ", ".join(stale)
+            + " changed since the recorded deployment. Redeploying."
+        )
+        print(
+            "         On-chain state held by the previous instance is not "
+            "carried over."
+        )
 
     accounts = w3.eth.accounts
     if not accounts:
@@ -141,7 +185,7 @@ def ensure_deployed(rpc_url=None) -> dict:
     print(f"Deploying to chain {chain_id} from {deployer}")
 
     for name in CONTRACTS:
-        if name in current and has_code(w3, current[name]):
+        if is_current(name):
             print(f"  {name:<16} already at {current[name]}")
             continue
 

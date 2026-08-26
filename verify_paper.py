@@ -145,21 +145,31 @@ def main():
     upload = gas[("EHRStorage", "uploadRecord")]
     check("uploadRecord mean is 238,469",
           abs(float(upload["gas_mean"]) - 238469.0) < 0.5 and quoted("238,469"))
-    check("uploadRecord n is 18", int(upload["samples"]) == 18)
-    check("uploadRecord stdev is 6.17",
-          abs(float(upload["gas_stdev"]) - 6.17) < 0.01 and quoted("6.17"))
+    check("uploadRecord n is 15", int(upload["samples"]) == 15)
+    check("uploadRecord stdev is 4.97",
+          abs(float(upload["gas_stdev"]) - 4.97) < 0.01 and quoted("4.97"))
     for contract, function, value in (
-        ("EHRStorage", "deploy", 499665),
+        ("EHRStorage", "deploy", 633778),
         ("AccessControl", "deploy", 466048),
         ("PatientRegistry", "deploy", 312483),
-        ("PatientRegistry", "registerPatient", 143558),
-        ("AccessControl", "grantAccess", 90988),
+        ("PatientRegistry", "registerPatient", 144128),
+        ("AccessControl", "grantAccess", 91558),
         ("AccessControl", "revokeAccess", 38997),
         ("PatientRegistry", "updateMetadata", 33600),
     ):
         check(f"{contract}.{function} = {value:,}",
               abs(float(gas[(contract, function)]["gas_mean"]) - value) < 0.5
               and quoted(f"{value:,}"))
+    # publishAnchorHead (AHE-DHA parameter 3). The first publication writes a
+    # cold storage slot, so min and max differ by design and both are quoted.
+    anchor_gas = gas[("EHRStorage", "publishAnchorHead")]
+    check("anchor head cold publication is 157,218",
+          int(anchor_gas["gas_max"]) == 157218 and quoted("157,218"))
+    check("anchor head warm publication is 46,229",
+          int(anchor_gas["gas_min"]) == 46229 and quoted("46,229"))
+    check("anchor head costs less than a record write",
+          float(anchor_gas["gas_min"]) < float(upload["gas_mean"]))
+
     ref = gas[("EHRStorage", "uploadRecord_by_ref_len")]
     check("ref-len range 215,687 to 376,444",
           int(ref["gas_min"]) == 215687 and int(ref["gas_max"]) == 376444
@@ -172,10 +182,10 @@ def main():
             by_tier.setdefault(int(r["tier"]), []).append(int(r["gas_used"]))
     means = {t: sum(v) / len(v) for t, v in by_tier.items()}
     check("all three tiers present in gas data", set(means) == {1, 2, 3})
-    check("six samples per tier", all(len(v) == 6 for v in by_tier.values()))
+    check("five samples per tier", all(len(v) == 5 for v in by_tier.values()))
     spread = max(means.values()) - min(means.values())
-    check("tier spread is 4 gas", abs(spread - 4) < 1.0, f"{spread:.1f}")
-    for tier, value in ((1, 238467), (2, 238471), (3, 238469)):
+    check("tier spread is 5 gas", abs(spread - 5) < 1.0, f"{spread:.1f}")
+    for tier, value in ((1, 238466), (2, 238469), (3, 238471)):
         check(f"tier {tier} mean is {value:,}",
               abs(means[tier] - value) < 1.0 and quoted(f"{value:,}"))
 

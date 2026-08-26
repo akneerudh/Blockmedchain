@@ -42,7 +42,7 @@ individually reduces read-path RSA cost by **34× to 66×**, widening with recor
 count, because per-record wrapping requires one RSA private-key operation per
 record where the session construction requires one per session; ingesting the
 full corpus costs **56 RSA wrap operations instead of 55,500**. On-chain cost is
-**238,469 gas** per record write and varies by only **4 gas across sensitivity
+**238,469 gas** per record write and varies by only **5 gas across sensitivity
 tiers**, confirming that encryption strength scales with sensitivity while
 on-chain cost does not, since only a 32-byte hash reaches the chain. Verifying
 the integrity of a 10,000-anchor history takes 22 ms, making full-history

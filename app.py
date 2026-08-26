@@ -664,6 +664,32 @@ def upload_record():
     sensitivity = envelope["sensitivity"]
     anchor = envelope["anchor"]
 
+    # Publish the anchor head when the tier policy calls for it (parameter 3).
+    # HIGH publishes on every record, MEDIUM every fifth, LOW every tenth, so
+    # integrity coverage is decoupled from transaction count: the head attests
+    # to the whole history behind it, not just the record that triggered it.
+    #
+    # A failure here is deliberately not fatal. The record is already stored,
+    # its digest is already on-chain, and per-record integrity checking works
+    # without the head. Rolling back a successful write because a secondary
+    # publication failed would lose data to protect an optimisation.
+    anchor_publication = {"due": bool(anchor["publish"]), "published": False}
+    if anchor["publish"]:
+        try:
+            head_tx = ehr_storage.functions.publishAnchorHead(
+                bytes.fromhex(anchor_chain.head()),
+                len(anchor_chain),
+            ).transact({"from": provider_wallet})
+            head_receipt = w3.eth.wait_for_transaction_receipt(head_tx)
+            anchor_publication.update(
+                published=True,
+                tx_hash=head_receipt.transactionHash.hex(),
+                gas_used=head_receipt.gasUsed,
+            )
+        except Exception as exc:
+            app.logger.exception("anchor head publication failed", exc_info=exc)
+            anchor_publication["error"] = "publication failed, record is intact"
+
     return jsonify({
         "status": "uploaded",
         "record_id": record_id,
@@ -681,11 +707,9 @@ def upload_record():
             "hash": anchor["hash"],
             "head": anchor_chain.head(),
             "interval": anchor["interval"],
-            # Whether the tier policy calls for publishing the head on-chain.
-            # EHRStorage.sol has no method to accept an anchor head yet, so
-            # this is reported rather than acted on.
-            "publish_due": anchor["publish"],
-            "published": False,
+            "publish_due": anchor_publication["due"],
+            "published": anchor_publication["published"],
+            "publication": anchor_publication,
         },
         "tx_hash": receipt.transactionHash.hex(),
         "gas_used": receipt.gasUsed,
@@ -1051,17 +1075,48 @@ def api_database():
 @app.route("/api/chain", methods=["GET"])
 @login_required
 def api_chain():
-    """Anchor chain state and tamper check (AHE-DHA parameter 3).
+    """Anchor chain state, tamper check, and the on-chain head.
 
-    head is the value that would be published on-chain. tamper_index is the
-    position of the first broken link, or null when the chain is intact.
+    Reports three things that together make the parameter 3 claim checkable:
+    whether the local chain is internally consistent, what its head is, and
+    whether that head matches the one published on-chain.
+
+    A local chain can be internally consistent and still not match the chain,
+    which is exactly the case a truncation attack produces: drop the last N
+    records and every remaining link still verifies. Comparing against the
+    published head is what detects it.
     """
     broken_at = anchor_chain.detect_tamper()
+    local_head = anchor_chain.head()
+
+    published = {"exists": False}
+    if ehr_storage is not None:
+        try:
+            head, index, publisher, timestamp, exists = (
+                ehr_storage.functions.getAnchorHead().call()
+            )
+            published = {
+                "exists": exists,
+                "head": head.hex() if exists else None,
+                "index": index if exists else None,
+                "publisher": publisher if exists else None,
+                "timestamp": timestamp if exists else None,
+            }
+            if exists:
+                published["matches_local"] = head.hex() == local_head
+                # A local chain shorter than the published index means records
+                # were removed after the head was anchored.
+                published["local_behind_by"] = max(0, index - len(anchor_chain))
+        except Exception as exc:
+            app.logger.exception("reading anchor head failed", exc_info=exc)
+            published = {"exists": False, "error": "could not read the head"}
+
     return jsonify({
         "length": len(anchor_chain),
-        "head": anchor_chain.head(),
+        "head": local_head,
         "intact": broken_at is None,
         "tamper_index": broken_at,
+        "on_chain": published,
         "records": anchor_chain.to_dict()["records"],
     })
 
