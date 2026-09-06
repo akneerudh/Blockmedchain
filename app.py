@@ -389,6 +389,44 @@ def get_account(index: int = 0) -> str:
     return w3.eth.accounts[index]
 
 
+def provider_wallet_for(username: str):
+    """A stable node wallet for a staff account, or None.
+
+    AccessControl records consent against an address, but staff accounts have
+    no wallet of their own: only patients are assigned one, and that happens
+    at registration because the registry binds one patient per wallet.
+    Without an address for the requester there is nothing to check consent
+    against, so consent could be recorded but never enforced.
+
+    Staff are therefore given a deterministic address, taken from the far end
+    of the node's account list. Patients are assigned from index 0 upward by
+    next_unlinked_account, so allocating staff downward from the top keeps the
+    two sets from colliding until the chain is nearly exhausted.
+
+    This is a demo-scale stand-in for a real provider directory. It is stable
+    across restarts because it depends only on the account ordering and the
+    fixed staff table, not on any stored state.
+    """
+    staff = sorted(SANDBOX_ACCOUNTS)
+    if username not in staff:
+        return None
+    accounts = w3.eth.accounts
+    index = len(accounts) - 1 - staff.index(username)
+    if index < 0:
+        return None
+    return accounts[index]
+
+
+def consent_recorded(patient_id: str, provider_address: str) -> bool:
+    """Whether the patient has granted this provider access on-chain."""
+    if provider_address is None:
+        return False
+    return access_control.functions.hasAccess(
+        patient_id_to_bytes32(patient_id),
+        Web3.to_checksum_address(provider_address),
+    ).call()
+
+
 def registered_wallet(patient_id: str):
     """The wallet PatientRegistry holds for this patient, or None.
 
@@ -879,6 +917,62 @@ def retrieve(patient_id, record_id):
             "decision": exc.decision,
         }), 403
 
+    # Parameter 4 has granted. Consent is the second, independent gate.
+    #
+    # Until now grantAccess and revokeAccess wrote to the chain and produced an
+    # audit trail, but nothing read them back: hasAccess was called only by the
+    # gas benchmark. Reads were decided entirely by role scoring, so a provider
+    # the patient had never granted could read, and revoking changed nothing.
+    # That left the framework's central claim, that patients control access
+    # rather than the institution, resting on a record nobody consulted.
+    #
+    # Two cases legitimately bypass consent, and both are recorded:
+    #   the data subject, who does not need permission to read their own chart
+    #   break-glass, whose whole purpose is access when consent cannot be given
+    consent = {
+        "required": True,
+        "granted": False,
+        "provider": None,
+        "bypass": None,
+    }
+    if requester["is_owner"]:
+        consent.update(required=False, granted=True, bypass="data subject")
+    elif requester["emergency"]:
+        # Keyed on the declared emergency, not on decision["override"].
+        # override is set only when break-glass had to rescue a weight that
+        # fell short, so keying on it inverted the intent: a nurse whose
+        # weight already cleared the threshold was blocked by consent, while
+        # a lower-scoring clinician in the same emergency was let through.
+        # requester["emergency"] is already false for non-clinical roles,
+        # so a researcher still cannot declare its way past consent.
+        consent.update(required=False, granted=True, bypass="emergency break-glass")
+    else:
+        provider_address = provider_wallet_for(requester["username"])
+        consent["provider"] = provider_address
+        try:
+            consent["granted"] = consent_recorded(patient_id, provider_address)
+        except Exception as exc:
+            app.logger.exception("consent lookup failed", exc_info=exc)
+            # Fail closed. An unreadable consent record is not consent.
+            return safe_error(
+                exc, "could not verify consent", status=503,
+                record_id=record_id, patient_id=patient_id,
+            )
+
+        if not consent["granted"]:
+            return jsonify({
+                "error": "access denied",
+                "detail": (
+                    "the patient has not granted this provider access. "
+                    "Parameter 4 was satisfied; consent was not."
+                ),
+                "record_id": record_id,
+                "patient_id": patient_id,
+                "requester": requester,
+                "decision": decision,
+                "consent": consent,
+            }), 403
+
     return jsonify({
         "status": "retrieved",
         "record_id": record_id,
@@ -889,6 +983,7 @@ def retrieve(patient_id, record_id):
         "timestamp": on_chain[4],
         "requester": requester,
         "access_decision": decision,
+        "consent": consent,
         "record": decrypted,
     })
 
@@ -931,8 +1026,23 @@ def grant_access():
     patient_id = data.get("patient_id")
     provider_address = data.get("provider_address")
 
+    # A patient should not have to paste a hex address to name their doctor.
+    # provider_username resolves through the same deterministic mapping the
+    # read path uses, so what is granted is exactly what will be checked.
+    provider_username = data.get("provider_username")
+    if provider_username and not provider_address:
+        provider_address = provider_wallet_for(provider_username.strip().lower())
+        if provider_address is None:
+            return jsonify({
+                "error": "unknown provider",
+                "provider_username": provider_username,
+            }), 400
+
     if not patient_id or not provider_address:
-        return jsonify({"error": "patient_id and provider_address are required"}), 400
+        return jsonify({
+            "error": "patient_id and one of provider_username or "
+                     "provider_address are required",
+        }), 400
 
     refusal = own_patient_or_403(patient_id)
     if refusal is not None:
@@ -991,8 +1101,23 @@ def revoke_access():
     patient_id = data.get("patient_id")
     provider_address = data.get("provider_address")
 
+    # A patient should not have to paste a hex address to name their doctor.
+    # provider_username resolves through the same deterministic mapping the
+    # read path uses, so what is granted is exactly what will be checked.
+    provider_username = data.get("provider_username")
+    if provider_username and not provider_address:
+        provider_address = provider_wallet_for(provider_username.strip().lower())
+        if provider_address is None:
+            return jsonify({
+                "error": "unknown provider",
+                "provider_username": provider_username,
+            }), 400
+
     if not patient_id or not provider_address:
-        return jsonify({"error": "patient_id and provider_address are required"}), 400
+        return jsonify({
+            "error": "patient_id and one of provider_username or "
+                     "provider_address are required",
+        }), 400
 
     refusal = own_patient_or_403(patient_id)
     if refusal is not None:
@@ -1275,6 +1400,28 @@ def api_sensitivity():
     if not isinstance(record, dict):
         return jsonify({"error": "record object is required"}), 400
     return jsonify(explain(record))
+
+
+@app.route("/api/providers", methods=["GET"])
+@login_required
+def api_providers():
+    """Staff accounts a patient can grant access to, with their addresses.
+
+    Consent is recorded against an address, but nobody knows a doctor by their
+    wallet. This lets the consent form offer names while still sending, and
+    checking, the address the contract stores.
+    """
+    providers = []
+    for username in sorted(SANDBOX_ACCOUNTS):
+        role, _patient_id, _regulation = SANDBOX_ACCOUNTS[username]
+        if role.lower() not in STAFF_ROLES:
+            continue
+        providers.append({
+            "username": username,
+            "role": role,
+            "address": provider_wallet_for(username),
+        })
+    return jsonify({"providers": providers})
 
 
 @app.route("/api/status", methods=["GET"])

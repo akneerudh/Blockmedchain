@@ -27,6 +27,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         loadDatabase();
     }
     prefillRetrieveFromQuery();
+    loadProviders();
 });
 
 // ============================================================
@@ -408,10 +409,10 @@ async function retrieveRecord() {
 
 async function grantAccess() {
     const patientId = document.getElementById("accessPatientId").value.trim();
-    const providerAddr = document.getElementById("accessProviderAddr").value.trim();
+    const providerUser = document.getElementById("accessProviderAddr").value.trim();
 
-    if (!patientId || !providerAddr) {
-        toast("error", "Validation Error", "Patient ID and Provider Address are required.");
+    if (!patientId || !providerUser) {
+        toast("error", "Validation Error", "Choose a patient ID and a provider.");
         return;
     }
 
@@ -424,14 +425,14 @@ async function grantAccess() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
                 patient_id: patientId,
-                provider_address: providerAddr,
+                provider_username: providerUser,
             }),
         });
         const data = await res.json();
         if (handledAuthFailure(res, data)) return;
         if (!res.ok) throw new Error(data.error);
 
-        toast("success", "Access Granted", `Provider: ${providerAddr.slice(0, 10)}... | Gas: ${data.gas_used.toLocaleString()}`);
+        toast("success", "Access Granted", `Provider: ${providerUser} | Gas: ${data.gas_used.toLocaleString()}`);
     } catch (err) {
         toast("error", "Grant Failed", err.message);
     } finally {
@@ -441,10 +442,10 @@ async function grantAccess() {
 
 async function revokeAccess() {
     const patientId = document.getElementById("accessPatientId").value.trim();
-    const providerAddr = document.getElementById("accessProviderAddr").value.trim();
+    const providerUser = document.getElementById("accessProviderAddr").value.trim();
 
-    if (!patientId || !providerAddr) {
-        toast("error", "Validation Error", "Patient ID and Provider Address are required.");
+    if (!patientId || !providerUser) {
+        toast("error", "Validation Error", "Choose a patient ID and a provider.");
         return;
     }
 
@@ -457,14 +458,14 @@ async function revokeAccess() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
                 patient_id: patientId,
-                provider_address: providerAddr,
+                provider_username: providerUser,
             }),
         });
         const data = await res.json();
         if (handledAuthFailure(res, data)) return;
         if (!res.ok) throw new Error(data.error);
 
-        toast("success", "Access Revoked", `Provider: ${providerAddr.slice(0, 10)}... | Gas: ${data.gas_used.toLocaleString()}`);
+        toast("success", "Access Revoked", `Provider: ${providerUser} | Gas: ${data.gas_used.toLocaleString()}`);
     } catch (err) {
         toast("error", "Revoke Failed", err.message);
     } finally {
@@ -679,6 +680,30 @@ function showPatientCredentials(login) {
           recovered. The patient needs it to grant or revoke access.</div>
         <button class="btn btn-outline btn-sm" onclick="this.parentElement.hidden = true">Dismiss</button>`;
     panel.hidden = false;
+}
+
+/**
+ * Fill the consent provider picker. Consent is stored against an address, but
+ * a patient knows their doctor by name, so the form shows names and sends a
+ * username the server resolves through the same mapping the read path checks.
+ */
+async function loadProviders() {
+    const select = document.getElementById("accessProviderAddr");
+    if (!select) return;
+    try {
+        const res = await fetch(`${API}/api/providers`);
+        if (!res.ok) return;
+        const data = await res.json();
+        select.innerHTML = '<option value="">Select a provider</option>';
+        (data.providers || []).forEach((p) => {
+            const opt = document.createElement("option");
+            opt.value = p.username;
+            opt.textContent = `${p.username} (${p.role.replace(/_/g, " ")})`;
+            select.appendChild(opt);
+        });
+    } catch {
+        select.innerHTML = '<option value="">Could not load providers</option>';
+    }
 }
 
 // ============================================================
