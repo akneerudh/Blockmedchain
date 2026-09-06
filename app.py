@@ -194,6 +194,34 @@ def page_login_required(view):
     return wrapper
 
 
+def page_roles_required(*allowed):
+    """Restrict a dashboard page to particular roles.
+
+    Filtering the sidebar hid the wrong pages but did not close them: typing
+    /database as a patient still rendered the operator's inventory of the whole
+    store. Nav is a convenience; this is the gate.
+
+    A signed-out visitor is sent to sign in. A signed-in one on the wrong page
+    is redirected to their own dashboard rather than shown an error, since
+    there is always somewhere correct to send them.
+    """
+    allowed_set = {r.lower() for r in allowed}
+
+    def decorator(view):
+        @wraps(view)
+        def wrapper(*args, **kwargs):
+            identity = current_identity()
+            if identity is None:
+                return redirect("/?signin=1")
+            if identity["role"].lower() not in allowed_set:
+                return redirect(home_path(identity["role"]))
+            return view(*args, **kwargs)
+
+        return wrapper
+
+    return decorator
+
+
 def safe_error(exc, message, status=400, **extra):
     """Log the real exception, return a generic message to the caller.
 
@@ -1158,7 +1186,20 @@ def revoke_access():
 @app.route("/audit/<patient_id>", methods=["GET"])
 @login_required
 def audit_trail(patient_id):
-    """Return full audit trail for a patient from on-chain events."""
+    """Return full audit trail for a patient from on-chain events.
+
+    Staff see any patient's trail, which is the point of an audit view. A
+    patient sees only their own: the endpoint previously took any patient_id
+    from any signed-in account, so one patient could read another's
+    registration, upload and consent history.
+    """
+    identity = current_identity()
+    if identity["role"].lower() == "patient" and identity["patient_id"] != patient_id:
+        return jsonify({
+            "error": "you can only view your own audit trail",
+            "patient_id": patient_id,
+        }), 403
+
     require_contracts()
 
     pid_bytes32 = patient_id_to_bytes32(patient_id)
@@ -1240,13 +1281,13 @@ def index():
 
 
 @app.route("/patient", methods=["GET"])
-@page_login_required
+@page_roles_required("patient")
 def patient_view():
     return render_template("patient.html")
 
 
 @app.route("/provider", methods=["GET"])
-@page_login_required
+@page_roles_required(*STAFF_ROLES)
 def provider_view():
     return render_template("provider.html")
 
@@ -1258,7 +1299,7 @@ def audit_view():
 
 
 @app.route("/database", methods=["GET"])
-@page_login_required
+@page_roles_required(*STAFF_ROLES)
 def database_view():
     return render_template("database.html")
 

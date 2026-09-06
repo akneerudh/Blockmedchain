@@ -1337,7 +1337,9 @@ select.input {
 
 .profile-row:last-child { border-bottom: none; }
 .profile-key { color: var(--text-2); flex-shrink: 0; }
-.profile-val { color: var(--text-1); text-align: right; word-break: break-all; }
+.profile-val { color: var(--text-1); text-align: right; overflow-wrap: anywhere; }
+/* Only opaque identifiers may split mid-token. Prose must not. */
+.profile-val.mono { font-family: var(--font-mono); word-break: break-all; }
 
 .profile-sub {
     margin: 22px 0 8px;

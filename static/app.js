@@ -768,6 +768,14 @@ async function loadMyProfile() {
                 <span class="profile-val">${v === null || v === undefined ? "&mdash;" : v}</span>
             </div>`).join("");
 
+        // A patient can only ever consent for themselves, so fill the field
+        // and lock it rather than inviting an id they are not allowed to use.
+        const consentId = document.getElementById("accessPatientId");
+        if (consentId && me.patient_id) {
+            consentId.value = me.patient_id;
+            consentId.readOnly = true;
+        }
+
         const tier = document.getElementById("myTier");
         if (tier) {
             tier.textContent = `${me.records.length} record${me.records.length === 1 ? "" : "s"}`;
