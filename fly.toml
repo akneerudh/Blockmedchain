@@ -11,8 +11,10 @@
 #
 # Change app and primary_region before the first deploy.
 
-app = "blockmedchain"
-primary_region = "bom"
+app = "blockmedchain-cit"
+# sin, Singapore. bom (Mumbai) is deprecated and refuses new resources; sin is
+# the nearest active region to Bengaluru at roughly 50-80 ms.
+primary_region = "sin"
 
 [build]
   dockerfile = "Dockerfile"
