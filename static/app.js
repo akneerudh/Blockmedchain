@@ -17,6 +17,12 @@ let identity = null;
 document.addEventListener("DOMContentLoaded", async () => {
     await refreshSession();
     await checkConnection();
+
+    // page_login_required redirects a signed-out visitor here with ?signin=1
+    // rather than showing them a dashboard they cannot use.
+    if (!identity && new URLSearchParams(window.location.search).has("signin")) {
+        openSignIn();
+    }
     if (document.getElementById("databaseTable")) {
         loadDatabase();
     }
@@ -58,13 +64,12 @@ function renderSession(accountNames) {
         btn.onclick = openSignIn;
     }
 
-    const select = document.getElementById("signInUser");
-    if (select && accountNames.length && !select.options.length) {
+    const list = document.getElementById("signInAccounts");
+    if (list && accountNames.length && !list.options.length) {
         accountNames.forEach((name) => {
             const opt = document.createElement("option");
             opt.value = name;
-            opt.textContent = name;
-            select.appendChild(opt);
+            list.appendChild(opt);
         });
     }
 }
@@ -80,8 +85,13 @@ function closeSignIn() {
 }
 
 async function submitSignIn() {
-    const username = document.getElementById("signInUser").value;
+    const username = document.getElementById("signInUser").value.trim();
     const password = document.getElementById("signInPass").value;
+
+    if (!username || !password) {
+        toast("error", "Sign-in failed", "Enter a username and password.");
+        return;
+    }
 
     try {
         const res = await fetch(`${API}/login`, {
@@ -98,6 +108,15 @@ async function submitSignIn() {
 
         identity = data.identity;
         closeSignIn();
+
+        // Land on the dashboard this role can actually use. A patient has no
+        // business on the provider page and vice versa, and the nav for the
+        // other side is not rendered for them anyway.
+        if (data.home && window.location.pathname !== data.home) {
+            window.location.href = data.home;
+            return;
+        }
+
         await refreshSession();
         await checkConnection();
         toast("success", "Signed in", `${identity.username} as ${identity.role}`);
@@ -192,9 +211,10 @@ async function checkConnection() {
 
 function populateAccountSelects() {
     const selects = [
-        "regAccountIndex",
+        // Registration and consent no longer take a wallet index. The
+        // server assigns the patient's wallet and reads it back from the
+        // registry, since the contract requires that exact address.
         "uploadProviderIndex",
-        "accessPatientIndex",
     ];
     selects.forEach((id) => {
         const el = document.getElementById(id);
@@ -246,7 +266,6 @@ async function registerPatient() {
     const name = document.getElementById("regName").value.trim();
     const age = document.getElementById("regAge").value;
     const gender = document.getElementById("regGender").value;
-    const accountIndex = parseInt(document.getElementById("regAccountIndex").value);
 
     if (!patientId) {
         toast("error", "Validation Error", "Patient ID is required.");
@@ -263,7 +282,6 @@ async function registerPatient() {
             body: JSON.stringify({
                 patient_id: patientId,
                 metadata: { name, age: parseInt(age) || 0, gender },
-                account_index: accountIndex,
             }),
         });
         const data = await res.json();
@@ -275,6 +293,11 @@ async function registerPatient() {
             "Patient Registered",
             `Wallet: ${data.wallet.slice(0, 10)}... | Gas: ${data.gas_used.toLocaleString()}`
         );
+
+        // The generated password is returned exactly once and is not
+        // recoverable afterwards, so it gets a persistent panel rather than a
+        // toast that disappears after four seconds.
+        showPatientCredentials(data.login);
     } catch (err) {
         toast("error", "Registration Failed", err.message);
     } finally {
@@ -385,7 +408,6 @@ async function retrieveRecord() {
 
 async function grantAccess() {
     const patientId = document.getElementById("accessPatientId").value.trim();
-    const patientIndex = parseInt(document.getElementById("accessPatientIndex").value);
     const providerAddr = document.getElementById("accessProviderAddr").value.trim();
 
     if (!patientId || !providerAddr) {
@@ -402,7 +424,6 @@ async function grantAccess() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
                 patient_id: patientId,
-                patient_account_index: patientIndex,
                 provider_address: providerAddr,
             }),
         });
@@ -420,7 +441,6 @@ async function grantAccess() {
 
 async function revokeAccess() {
     const patientId = document.getElementById("accessPatientId").value.trim();
-    const patientIndex = parseInt(document.getElementById("accessPatientIndex").value);
     const providerAddr = document.getElementById("accessProviderAddr").value.trim();
 
     if (!patientId || !providerAddr) {
@@ -437,7 +457,6 @@ async function revokeAccess() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
                 patient_id: patientId,
-                patient_account_index: patientIndex,
                 provider_address: providerAddr,
             }),
         });
@@ -630,6 +649,36 @@ function renderTimeline(events) {
     });
 
     container.innerHTML = html;
+}
+
+/**
+ * Render the login a patient was just given. The password is shown once and
+ * cannot be retrieved later, so this stays on screen until dismissed.
+ */
+function showPatientCredentials(login) {
+    const panel = document.getElementById("patientCredentials");
+    if (!panel || !login) return;
+
+    if (!login.created) {
+        panel.innerHTML = `
+            <div class="cred-title">Login already existed</div>
+            <div class="cred-note">This patient signs in as
+              <span class="mono-inline">${login.username}</span>.
+              Their password cannot be shown again.</div>`;
+        panel.hidden = false;
+        return;
+    }
+
+    panel.innerHTML = `
+        <div class="cred-title">Give these to the patient</div>
+        <div class="cred-row"><span>Username</span>
+          <span class="mono-inline">${login.username}</span></div>
+        <div class="cred-row"><span>Password</span>
+          <span class="mono-inline">${login.password}</span></div>
+        <div class="cred-note">Shown once. It is stored hashed and cannot be
+          recovered. The patient needs it to grant or revoke access.</div>
+        <button class="btn btn-outline btn-sm" onclick="this.parentElement.hidden = true">Dismiss</button>`;
+    panel.hidden = false;
 }
 
 // ============================================================

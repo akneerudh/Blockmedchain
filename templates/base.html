@@ -21,6 +21,7 @@
         </a>
 
         <nav class="sidebar-nav">
+            {% if identity and identity.role == "patient" %}
             <a class="nav-item {% if active_page == 'patient' %}active{% endif %}" href="/patient">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                     <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/>
@@ -28,12 +29,16 @@
                 </svg>
                 <span>Patient</span>
             </a>
+            {% endif %}
+            {% if identity and identity.role in staff_roles %}
             <a class="nav-item {% if active_page == 'provider' %}active{% endif %}" href="/provider">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                     <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
                 </svg>
                 <span>Provider</span>
             </a>
+            {% endif %}
+            {% if identity %}
             <a class="nav-item {% if active_page == 'audit' %}active{% endif %}" href="/audit">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                     <circle cx="12" cy="12" r="10"/>
@@ -41,6 +46,8 @@
                 </svg>
                 <span>Audit Trail</span>
             </a>
+            {% endif %}
+            {% if identity and identity.role in staff_roles %}
             <a class="nav-item {% if active_page == 'database' %}active{% endif %}" href="/database">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                     <ellipse cx="12" cy="5" rx="9" ry="3"/>
@@ -49,6 +56,7 @@
                 </svg>
                 <span>Database</span>
             </a>
+            {% endif %}
             <a class="nav-item {% if active_page == 'how' %}active{% endif %}" href="/how-it-works">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/>
@@ -120,10 +128,19 @@
                 </p>
 
                 <label class="field-label" for="signInUser">Account</label>
-                <select id="signInUser" class="input"></select>
+                <!-- A text input, not a select. Patients registered through
+                     the system get a generated login named after their
+                     patient id, which is not in the demo list. The datalist
+                     keeps the demo accounts one click away without excluding
+                     everyone else. -->
+                <input id="signInUser" class="input" list="signInAccounts"
+                       autocomplete="username" placeholder="username or patient id">
+                <datalist id="signInAccounts"></datalist>
 
                 <label class="field-label" for="signInPass">Password</label>
-                <input id="signInPass" class="input" type="password" value="sandbox" autocomplete="current-password">
+                <input id="signInPass" class="input" type="password"
+                       autocomplete="current-password"
+                       placeholder="demo accounts use: sandbox">
 
                 <div class="signin-actions">
                     <button type="button" class="btn btn-outline btn-sm" onclick="closeSignIn()">Cancel</button>

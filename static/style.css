@@ -1280,3 +1280,42 @@ select.input {
 .demo-banner strong {
     font-weight: 600;
 }
+
+/* ============================================================
+   Patient credential handover
+   ============================================================
+   Registration returns a generated password once. It is stored hashed and
+   cannot be recovered, so it needs somewhere that persists until dismissed
+   rather than a toast that vanishes.
+*/
+
+.cred-panel {
+    margin-top: 16px;
+    padding: 14px 16px;
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-sm);
+    background: var(--accent-light);
+}
+
+.cred-title {
+    font-weight: 600;
+    font-size: 13px;
+    color: var(--accent-dark);
+    margin-bottom: 10px;
+}
+
+.cred-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 4px 0;
+    font-size: 13px;
+    color: var(--text-2);
+}
+
+.cred-note {
+    margin: 10px 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-2);
+}

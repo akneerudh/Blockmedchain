@@ -32,15 +32,24 @@ import os
 import secrets
 from pathlib import Path
 
-from flask import Flask, request, jsonify, render_template, session
+from functools import wraps
+
+from flask import (
+    Flask, jsonify, redirect, render_template, request, session,
+)
 from web3 import Web3
 
 import config
 import deploy_contracts
 import limits
 from auth import (
+    REGISTRAR_ROLES,
     SANDBOX_ACCOUNTS,
+    STAFF_ROLES,
+    UPLOADER_ROLES,
+    create_patient_account,
     current_identity,
+    home_path,
     login_required,
     policy_kwargs,
     requester_for,
@@ -148,13 +157,40 @@ if HOSTED:
 
 @app.context_processor
 def inject_deployment_context():
-    """Expose deployment scope to every template.
+    """Expose deployment scope and the signed-in identity to every template.
 
     The synthetic-data banner only renders on a public deployment, so the
     local sandbox stays uncluttered while the hosted one carries the warning
     on every page.
+
+    identity and the role groups let a template omit any control the API
+    would refuse. The API is still the thing that enforces; this only stops
+    the interface offering an action that is going to come back 403.
     """
-    return {"hosted": HOSTED}
+    return {
+        "hosted": HOSTED,
+        "identity": current_identity(),
+        "registrar_roles": REGISTRAR_ROLES,
+        "uploader_roles": UPLOADER_ROLES,
+        "staff_roles": STAFF_ROLES,
+    }
+
+
+def page_login_required(view):
+    """Send a signed-out visitor to the landing page instead of a dashboard.
+
+    The dashboards were reachable signed out, so the forms rendered, were
+    filled in, and only then returned 401. Redirecting means the first thing
+    an unauthenticated visitor sees is the way in.
+    """
+
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        if current_identity() is None:
+            return redirect("/?signin=1")
+        return view(*args, **kwargs)
+
+    return wrapper
 
 
 def safe_error(exc, message, status=400, **extra):
@@ -501,7 +537,11 @@ def login():
     session["identity"] = identity
     session.permanent = False
 
-    return jsonify({"status": "signed in", "identity": identity})
+    return jsonify({
+        "status": "signed in",
+        "identity": identity,
+        "home": home_path(identity["role"]),
+    })
 
 
 @app.route("/logout", methods=["POST"])
@@ -518,6 +558,10 @@ def whoami():
     return jsonify({
         "authenticated": identity is not None,
         "identity": identity,
+        "home": home_path(identity["role"]) if identity else None,
+        # Only the fixed demo logins are listed. Generated patient accounts
+        # are deliberately absent: enumerating them would hand out a roster
+        # of every registered patient.
         "accounts": sorted(SANDBOX_ACCOUNTS),
     })
 
@@ -598,6 +642,15 @@ def register_patient():
     except Exception as exc:
         return safe_error(exc, "patient registration failed")
 
+    # Mint the patient's login now that they exist on-chain. Registration
+    # previously produced a keypair, a wallet and a registry entry but no way
+    # for the patient to sign in, which left them unable to exercise consent,
+    # the one right the framework reserves for them.
+    #
+    # The password is returned exactly once, in clear, for the registrar to
+    # hand over. Only its hash is stored, so it cannot be recovered later.
+    account = create_patient_account(patient_id)
+
     return jsonify({
         "status": "registered",
         "patient_id": patient_id,
@@ -605,6 +658,16 @@ def register_patient():
         "tx_hash": receipt.transactionHash.hex(),
         "gas_used": receipt.gasUsed,
         "public_key_pem": serialize_public_key(keys["public_key"]).decode(),
+        "login": {
+            "username": account["username"],
+            "password": account["password"],
+            "created": account["created"],
+            "detail": (
+                "give these to the patient, the password is shown only once"
+                if account["created"]
+                else "this patient already had a login"
+            ),
+        },
     }), 201
 
 
@@ -1051,21 +1114,25 @@ def index():
 
 
 @app.route("/patient", methods=["GET"])
+@page_login_required
 def patient_view():
     return render_template("patient.html")
 
 
 @app.route("/provider", methods=["GET"])
+@page_login_required
 def provider_view():
     return render_template("provider.html")
 
 
 @app.route("/audit", methods=["GET"])
+@page_login_required
 def audit_view():
     return render_template("audit.html")
 
 
 @app.route("/database", methods=["GET"])
+@page_login_required
 def database_view():
     return render_template("database.html")
 

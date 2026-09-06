@@ -41,11 +41,15 @@ module with a real identity provider; nothing here is designed to withstand
 an attacker who can reach the port.
 """
 
+import hashlib
+import json
 import os
+import secrets
 from functools import wraps
 
 from flask import session, jsonify
 
+import config
 from ahe_dha.access import CLINICAL_ROLES
 
 #: Every sandbox account shares one password so the demo stays easy to drive.
@@ -75,6 +79,142 @@ def sandbox_password() -> str:
     )
 
 
+# ---------------------------------------------------------------------------
+# Patient accounts created at registration
+# ---------------------------------------------------------------------------
+# SANDBOX_ACCOUNTS above is a fixed table, so only patient_001 (via alice) ever
+# had a way to sign in. Registering a new patient created their keypair, their
+# wallet and their on-chain entry, but no login, which left them unable to
+# exercise the one right the framework reserves for them: consent.
+#
+# Registration now also mints a login account, persisted beside the other
+# mutable state so it survives a redeploy. These are real generated passwords
+# rather than the shared demo one, hashed with PBKDF2, because unlike the
+# sandbox logins they are not meant to be published in a README.
+
+#: PBKDF2-HMAC-SHA256 iterations. High enough to be meaningful, low enough that
+#: a login on a shared-cpu Fly machine stays well under a second.
+PBKDF2_ROUNDS = 200_000
+
+
+def patient_accounts_path():
+    """Where generated patient logins are kept."""
+    return config.instance_dir() / "patient_accounts.json"
+
+
+def load_patient_accounts() -> dict:
+    """Read the generated accounts, tolerating a missing or corrupt file."""
+    path = patient_accounts_path()
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (json.JSONDecodeError, OSError):
+        # A half-written file must not lock everyone out. Treat it as empty;
+        # the sandbox accounts still work, so the demo stays drivable.
+        return {}
+
+
+def save_patient_accounts(accounts: dict) -> None:
+    """Write the generated accounts, creating the instance directory."""
+    path = patient_accounts_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(accounts, indent=2), encoding="utf-8")
+
+
+def _hash_password(password: str, salt: str) -> str:
+    """PBKDF2-HMAC-SHA256 of a password against a hex salt."""
+    return hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), bytes.fromhex(salt), PBKDF2_ROUNDS
+    ).hex()
+
+
+def patient_account_for(patient_id: str):
+    """The username of the account that owns patient_id, or None.
+
+    Covers both tables, so a patient already represented by a sandbox login
+    (alice owns patient_001) does not get a second, duplicate account.
+    """
+    for username, (_role, owned, _reg) in SANDBOX_ACCOUNTS.items():
+        if owned == patient_id:
+            return username
+    for username, record in load_patient_accounts().items():
+        if record.get("patient_id") == patient_id:
+            return username
+    return None
+
+
+def create_patient_account(patient_id: str, regulation: str = "HIPAA"):
+    """Mint a login for a newly registered patient.
+
+    Returns {"username", "password", "created"}. The password is returned in
+    clear exactly once, for the registrar to hand over, and only its hash is
+    stored. When the patient already has an account, created is False and no
+    password is returned, since the stored one cannot be recovered.
+
+    The username is the patient id itself. It is already validated as a safe
+    identifier by limits.validate_patient_id, and a predictable username means
+    the patient does not have to be told two separate things.
+    """
+    existing = patient_account_for(patient_id)
+    if existing is not None:
+        return {"username": existing, "password": None, "created": False}
+
+    salt = secrets.token_hex(16)
+    # token_urlsafe(9) gives 12 characters: long enough to resist guessing,
+    # short enough to read aloud at a reception desk.
+    password = secrets.token_urlsafe(9)
+
+    accounts = load_patient_accounts()
+    accounts[patient_id] = {
+        "role": "patient",
+        "patient_id": patient_id,
+        "regulation": regulation,
+        "salt": salt,
+        "password_hash": _hash_password(password, salt),
+    }
+    save_patient_accounts(accounts)
+
+    return {"username": patient_id, "password": password, "created": True}
+
+
+def account_exists(username: str) -> bool:
+    """True when the username names a sandbox or a generated account."""
+    if username in SANDBOX_ACCOUNTS:
+        return True
+    return username in load_patient_accounts()
+
+
+# ---------------------------------------------------------------------------
+# Role groups, shared by the routes and the templates
+# ---------------------------------------------------------------------------
+# The API already refuses the wrong role, so these exist to stop the interface
+# offering actions that are going to be refused. Defining them once means a
+# form is never shown to someone the endpoint will turn away.
+
+#: May register a new patient. Mirrors the /register decorator.
+REGISTRAR_ROLES = frozenset({"admin", "treating_doctor", "doctor"})
+
+#: May upload a record. Mirrors the /upload decorator.
+UPLOADER_ROLES = frozenset({"admin", "treating_doctor", "doctor", "nurse"})
+
+#: Everyone who works at the institution rather than being a data subject.
+STAFF_ROLES = frozenset({
+    "admin", "treating_doctor", "doctor", "nurse", "pharmacist", "researcher",
+})
+
+
+def home_path(role: str) -> str:
+    """The dashboard a role should land on after signing in.
+
+    Patients get their own page, which holds consent and nothing else. Every
+    staff role gets the provider page, which holds registration, upload and
+    retrieval, each shown only to the roles permitted to use it.
+    """
+    return "/patient" if (role or "").lower() == "patient" else "/provider"
+
+
 def verify_credentials(username, password):
     """Check a sandbox login.
 
@@ -85,18 +225,37 @@ def verify_credentials(username, password):
     if not isinstance(username, str) or not isinstance(password, str):
         return None
 
-    account = SANDBOX_ACCOUNTS.get(username.strip().lower())
-    if account is None:
+    name = username.strip().lower()
+
+    account = SANDBOX_ACCOUNTS.get(name)
+    if account is not None:
+        if password != sandbox_password():
+            return None
+        role, patient_id, regulation = account
+        return {
+            "username": name,
+            "role": role,
+            "patient_id": patient_id,
+            "regulation": regulation,
+        }
+
+    # Generated patient accounts carry their own hashed password rather than
+    # the shared sandbox one.
+    record = load_patient_accounts().get(name)
+    if record is None:
         return None
-    if password != sandbox_password():
+    expected = record.get("password_hash", "")
+    actual = _hash_password(password, record.get("salt", ""))
+    # Constant-time compare, so a wrong password cannot be narrowed down by
+    # timing how far the comparison got.
+    if not secrets.compare_digest(expected, actual):
         return None
 
-    role, patient_id, regulation = account
     return {
-        "username": username.strip().lower(),
-        "role": role,
-        "patient_id": patient_id,
-        "regulation": regulation,
+        "username": name,
+        "role": record.get("role", "patient"),
+        "patient_id": record.get("patient_id"),
+        "regulation": record.get("regulation", "HIPAA"),
     }
 
 
@@ -105,8 +264,9 @@ def current_identity():
     identity = session.get("identity")
     if not isinstance(identity, dict):
         return None
-    if identity.get("username") not in SANDBOX_ACCOUNTS:
-        # The account table changed since this cookie was issued.
+    if not account_exists(identity.get("username", "")):
+        # The account is gone since this cookie was issued, either because the
+        # sandbox table changed or because the generated account was removed.
         return None
     return identity
 
@@ -238,6 +398,59 @@ if __name__ == "__main__":
     blank = requester_for(doctor, "patient_001", purpose="")
     _check("empty purpose falls back to unknown",
            blank["purpose"] == "unknown")
+
+    # --- generated patient accounts -------------------------------------
+    # Exercised against a throwaway data dir so the real store is untouched.
+    import tempfile
+
+    tmp = tempfile.mkdtemp(prefix="auth_selftest_")
+    saved_dir = os.environ.get("BLOCKMEDCHAIN_DATA_DIR")
+    os.environ["BLOCKMEDCHAIN_DATA_DIR"] = tmp
+    try:
+        _check("no generated accounts to start", load_patient_accounts() == {})
+
+        made = create_patient_account("patient_042")
+        _check("account is created", made["created"] is True)
+        _check("username is the patient id", made["username"] == "patient_042")
+        _check("a password is returned once", bool(made["password"]))
+
+        stored = load_patient_accounts()["patient_042"]
+        _check("password is not stored in clear",
+               made["password"] not in json.dumps(stored))
+        _check("a salt is stored", len(stored["salt"]) == 32)
+
+        good = verify_credentials("patient_042", made["password"])
+        _check("generated account can sign in", good is not None)
+        _check("it is a patient", good["role"] == "patient")
+        _check("it owns its own record", good["patient_id"] == "patient_042")
+
+        _check("wrong password refused",
+               verify_credentials("patient_042", "wrong") is None)
+        _check("the shared sandbox password does not work on it",
+               verify_credentials("patient_042", sandbox_password()) is None)
+
+        again = create_patient_account("patient_042")
+        _check("registering twice does not duplicate",
+               again["created"] is False and again["password"] is None)
+
+        _check("a sandbox-owned patient is not given a second account",
+               create_patient_account("patient_001")["username"] == "alice")
+
+        _check("account_exists sees generated accounts",
+               account_exists("patient_042"))
+        _check("account_exists sees sandbox accounts", account_exists("alice"))
+        _check("account_exists refuses an unknown name",
+               not account_exists("nobody"))
+
+        own = requester_for(good, "patient_042")
+        other = requester_for(good, "patient_001")
+        _check("generated account owns its record", own["is_owner"] is True)
+        _check("and not anyone else's", other["is_owner"] is False)
+    finally:
+        if saved_dir is None:
+            os.environ.pop("BLOCKMEDCHAIN_DATA_DIR", None)
+        else:
+            os.environ["BLOCKMEDCHAIN_DATA_DIR"] = saved_dir
 
     # policy_kwargs must match evaluate_access's signature exactly, or the
     # retrieve path raises TypeError on every read.
