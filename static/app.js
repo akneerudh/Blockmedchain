@@ -28,6 +28,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     prefillRetrieveFromQuery();
     loadProviders();
+    loadMyProfile();
 });
 
 // ============================================================
@@ -727,6 +728,111 @@ async function loadProviders() {
         });
     } catch {
         select.innerHTML = '<option value="">Could not load providers</option>';
+    }
+}
+
+// ============================================================
+// Patient profile
+// ============================================================
+
+/**
+ * Load and render everything the patient can be told about themselves.
+ * The password is deliberately absent: it is stored as a salted PBKDF2 hash,
+ * so there is nothing to display. The change form below is the answer to
+ * having lost it.
+ */
+async function loadMyProfile() {
+    const grid = document.getElementById("myProfile");
+    if (!grid) return;
+
+    try {
+        const res = await fetch(`${API}/api/me`);
+        if (!res.ok) {
+            grid.innerHTML = '<div class="profile-empty">Could not load your details.</div>';
+            return;
+        }
+        const me = await res.json();
+
+        const rows = [
+            ["Patient ID", me.patient_id],
+            ["Username", me.username],
+            ["Role", me.role],
+            ["Regulatory regime", me.regulation],
+            ["Registered on-chain", me.registered ? "yes" : "no"],
+            ["Wallet", me.wallet],
+            ["Password", me.password_note],
+        ];
+        grid.innerHTML = rows.map(([k, v]) => `
+            <div class="profile-row">
+                <span class="profile-key">${k}</span>
+                <span class="profile-val">${v === null || v === undefined ? "&mdash;" : v}</span>
+            </div>`).join("");
+
+        const tier = document.getElementById("myTier");
+        if (tier) {
+            tier.textContent = `${me.records.length} record${me.records.length === 1 ? "" : "s"}`;
+        }
+
+        const recs = document.getElementById("myRecords");
+        if (recs) {
+            recs.innerHTML = me.records.length
+                ? me.records.map((r) => `
+                    <div class="profile-record">
+                        <span class="mono-inline">${r.record_id.slice(0, 12)}</span>
+                        <span class="badge badge-${r.tier === 3 ? "red" : r.tier === 2 ? "amber" : "green"}">${r.tier_name}</span>
+                        <span class="profile-meta">score ${r.sensitivity_score} &middot; ${r.cipher} ${r.key_bits}-bit</span>
+                    </div>`).join("")
+                : '<div class="profile-empty">No records yet.</div>';
+        }
+
+        const provs = document.getElementById("myProviders");
+        if (provs) {
+            provs.innerHTML = me.granted_providers.length
+                ? me.granted_providers.map((p) => `
+                    <div class="profile-record">
+                        <span>${p.username || "unknown provider"}</span>
+                        <span class="mono-inline">${p.address.slice(0, 12)}...</span>
+                    </div>`).join("")
+                : '<div class="profile-empty">You have not granted anyone access.</div>';
+        }
+    } catch {
+        grid.innerHTML = '<div class="profile-empty">Could not reach the server.</div>';
+    }
+}
+
+/** Replace the generated password with one the patient chooses. */
+async function changePassword() {
+    const current = document.getElementById("pwCurrent").value;
+    const next = document.getElementById("pwNew").value;
+
+    if (!current || !next) {
+        toast("error", "Validation Error", "Enter your current and new password.");
+        return;
+    }
+    if (next.length < 8) {
+        toast("error", "Too short", "The new password must be at least 8 characters.");
+        return;
+    }
+
+    const btn = event.target;
+    setLoading(btn, true);
+    try {
+        const res = await fetch(`${API}/change-password`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ current_password: current, new_password: next }),
+        });
+        const data = await res.json();
+        if (handledAuthFailure(res, data)) return;
+        if (!res.ok) throw new Error(data.error);
+
+        document.getElementById("pwCurrent").value = "";
+        document.getElementById("pwNew").value = "";
+        toast("success", "Password changed", "Use the new password from now on.");
+    } catch (err) {
+        toast("error", "Change failed", err.message);
+    } finally {
+        setLoading(btn, false);
     }
 }
 

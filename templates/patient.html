@@ -13,6 +13,41 @@
     {% if identity and identity.role == "patient" %}
     <div class="card">
         <div class="card-header">
+            <h2>My details</h2>
+            <span class="badge badge-teal" id="myTier">&mdash;</span>
+        </div>
+        <div class="card-body">
+            <div id="myProfile" class="profile-grid">
+                <div class="profile-empty">Loading your details...</div>
+            </div>
+
+            <h3 class="profile-sub">My records</h3>
+            <div id="myRecords" class="profile-records"></div>
+
+            <h3 class="profile-sub">Providers I have granted access to</h3>
+            <div id="myProviders" class="profile-records"></div>
+
+            <h3 class="profile-sub">Change my password</h3>
+            <p class="profile-note">
+                Your password is stored only as a salted hash, so it cannot be
+                shown back to you. If you have lost it, set a new one here.
+            </p>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>Current password</label>
+                    <input type="password" id="pwCurrent" class="input" autocomplete="current-password">
+                </div>
+                <div class="form-group">
+                    <label>New password</label>
+                    <input type="password" id="pwNew" class="input" autocomplete="new-password" placeholder="at least 8 characters">
+                </div>
+            </div>
+            <button class="btn btn-primary" onclick="changePassword()">Change password</button>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
             <h2>Grant or Revoke Provider Access</h2>
             <span class="badge badge-purple">Smart Contract</span>
         </div>

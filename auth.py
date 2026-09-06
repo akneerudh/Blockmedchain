@@ -179,6 +179,29 @@ def create_patient_account(patient_id: str, regulation: str = "HIPAA"):
     return {"username": patient_id, "password": password, "created": True}
 
 
+def set_patient_password(username: str, new_password: str) -> bool:
+    """Replace a generated account's password. False if there is no such account.
+
+    Only generated accounts can be changed here. The fixed demo logins share
+    one password that comes from the environment, so rewriting it per account
+    would make the sandbox behave inconsistently for no gain.
+
+    A new salt is drawn as well as a new hash, so two accounts that happen to
+    choose the same password still store different hashes.
+    """
+    accounts = load_patient_accounts()
+    record = accounts.get(username)
+    if record is None:
+        return False
+
+    salt = secrets.token_hex(16)
+    record["salt"] = salt
+    record["password_hash"] = _hash_password(new_password, salt)
+    accounts[username] = record
+    save_patient_accounts(accounts)
+    return True
+
+
 def account_exists(username: str) -> bool:
     """True when the username names a sandbox or a generated account."""
     if username in SANDBOX_ACCOUNTS:

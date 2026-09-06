@@ -55,6 +55,7 @@ from auth import (
     requester_for,
     roles_required,
     sandbox_password,
+    set_patient_password,
     verify_credentials,
 )
 from ahe_dha import evaluate_access, explain
@@ -1277,9 +1278,17 @@ def api_database():
     total_records = 0
     total_bytes = 0
 
+    # A patient sees only their own row. This view is an operator's inventory
+    # of the whole store, and leaving it open to every signed-in account meant
+    # any patient could enumerate every other patient's id and record count.
+    identity = current_identity()
+    own_only = identity["patient_id"] if identity["role"] == "patient" else None
+
     # patient_dirs skips framework state directories such as _sessions, which
     # sit alongside patient directories but are not patients.
     for patient_dir in patient_dirs(STORAGE_ROOT):
+        if own_only is not None and patient_dir.name != own_only:
+            continue
         records = []
         for record_file in sorted(
             patient_dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True
@@ -1303,7 +1312,8 @@ def api_database():
         })
 
     return jsonify({
-        "storage_root": str(STORAGE_ROOT),
+        "storage_root": str(STORAGE_ROOT) if own_only is None else None,
+        "scoped_to": own_only,
         "total_patients": len(patients),
         "total_records": total_records,
         "total_bytes": total_bytes,
@@ -1351,13 +1361,25 @@ def api_chain():
             app.logger.exception("reading anchor head failed", exc_info=exc)
             published = {"exists": False, "error": "could not read the head"}
 
+    # The chain is global, so its length and head are shared facts and stay
+    # visible to everyone. The per-entry list is not: each entry names the
+    # patient it belongs to, so an unfiltered list hands any signed-in patient
+    # a roster of everyone else.
+    identity = current_identity()
+    entries = anchor_chain.to_dict()["records"]
+    if identity["role"] == "patient":
+        entries = [
+            e for e in entries if e.get("patient_id") == identity["patient_id"]
+        ]
+
     return jsonify({
         "length": len(anchor_chain),
         "head": local_head,
         "intact": broken_at is None,
         "tamper_index": broken_at,
         "on_chain": published,
-        "records": anchor_chain.to_dict()["records"],
+        "records": entries,
+        "records_scoped": identity["role"] == "patient",
     })
 
 
@@ -1400,6 +1422,147 @@ def api_sensitivity():
     if not isinstance(record, dict):
         return jsonify({"error": "record object is required"}), 400
     return jsonify(explain(record))
+
+
+@app.route("/api/me", methods=["GET"])
+@roles_required("patient")
+def api_me():
+    """Everything the signed-in patient can be told about themselves.
+
+    Deliberately excludes the password. It is stored as a PBKDF2-HMAC-SHA256
+    hash over a per-account salt, so there is nothing to return: recovering it
+    would mean storing it reversibly, which would undermine the same
+    confidentiality the framework claims for the records themselves. A patient
+    who has lost their password sets a new one at /change-password.
+
+    Scoped to the caller. A patient sees their own record inventory, their own
+    wallet and their own consent grants, never anyone else's.
+    """
+    identity = current_identity()
+    patient_id = identity["patient_id"]
+
+    profile = {
+        "patient_id": patient_id,
+        "username": identity["username"],
+        "role": identity["role"],
+        "regulation": identity["regulation"],
+        "password": None,
+        "password_note": (
+            "Stored only as a salted PBKDF2 hash and cannot be displayed. "
+            "Set a new one below if you have lost it."
+        ),
+        "registered": False,
+        "wallet": None,
+        "records": [],
+        "granted_providers": [],
+    }
+
+    if patient_id is None:
+        return jsonify(profile)
+
+    # On-chain registry entry.
+    if patient_registry is not None:
+        try:
+            wallet, _meta, registered_at, exists = (
+                patient_registry.functions.getPatient(
+                    patient_id_to_bytes32(patient_id)
+                ).call()
+            )
+            profile["registered"] = bool(exists)
+            if exists:
+                profile["wallet"] = wallet
+                profile["registered_at"] = registered_at
+        except Exception as exc:
+            app.logger.exception("registry lookup failed", exc_info=exc)
+
+    # The patient's own records, with the sensitivity that decided how each
+    # one was protected. This is the clearest place to show that two records
+    # for the same person can be treated differently.
+    patient_dir = STORAGE_ROOT / patient_id
+    if patient_dir.exists():
+        for record_file in sorted(
+            patient_dir.glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True
+        ):
+            try:
+                envelope = json.loads(record_file.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, OSError):
+                continue
+            sensitivity = envelope.get("sensitivity", {})
+            session_info = envelope.get("session", {})
+            profile["records"].append({
+                "record_id": envelope.get("record_id", record_file.stem),
+                "created_at": envelope.get("created_at"),
+                "sensitivity_score": sensitivity.get("score"),
+                "tier": sensitivity.get("tier"),
+                "tier_name": sensitivity.get("tier_name"),
+                "cipher": session_info.get("cipher"),
+                "key_bits": session_info.get("key_bits"),
+                "anchor_index": envelope.get("anchor", {}).get("index"),
+            })
+
+    # Who this patient has granted access to, resolved back to names.
+    if access_control is not None:
+        try:
+            addresses = access_control.functions.getProviders(
+                patient_id_to_bytes32(patient_id)
+            ).call()
+            by_address = {
+                provider_wallet_for(name): name for name in SANDBOX_ACCOUNTS
+            }
+            for address in addresses:
+                if consent_recorded(patient_id, address):
+                    profile["granted_providers"].append({
+                        "address": address,
+                        "username": by_address.get(address),
+                    })
+        except Exception as exc:
+            app.logger.exception("provider lookup failed", exc_info=exc)
+
+    return jsonify(profile)
+
+
+@app.route("/change-password", methods=["POST"])
+@roles_required("patient")
+def change_password():
+    """Let a patient replace their generated password with one they choose.
+
+    This is the answer to "I cannot see my password". The stored hash is not
+    reversible, so the only safe recovery is to set a new secret, and only
+    the account holder can do it because the current password is required.
+
+    Body JSON:
+        { "current_password": "...", "new_password": "..." }
+    """
+    refusal = rate_limited("login")
+    if refusal is not None:
+        return refusal
+
+    identity = current_identity()
+    data = request.get_json(silent=True) or {}
+    current = data.get("current_password")
+    new = data.get("new_password")
+
+    if not isinstance(new, str) or len(new) < 8:
+        return jsonify({
+            "error": "the new password must be at least 8 characters",
+        }), 400
+
+    # Re-authenticate. A live session is not on its own permission to change
+    # the credential that session was created with.
+    if verify_credentials(identity["username"], current or "") is None:
+        return jsonify({"error": "current password is incorrect"}), 403
+
+    if not set_patient_password(identity["username"], new):
+        return jsonify({
+            "error": "this account's password cannot be changed here",
+            "detail": "fixed demo accounts share a password set in the environment",
+        }), 400
+
+    return jsonify({
+        "status": "password changed",
+        "username": identity["username"],
+        "detail": "sign in with the new password from now on",
+    })
 
 
 @app.route("/api/providers", methods=["GET"])
