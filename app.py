@@ -353,6 +353,34 @@ def get_account(index: int = 0) -> str:
     return w3.eth.accounts[index]
 
 
+def registered_wallet(patient_id: str):
+    """The wallet PatientRegistry holds for this patient, or None.
+
+    Consent must be signed by exactly this address. AccessControl guards both
+    grantAccess and revokeAccess with:
+
+        require(wallet == msg.sender, "Not the patient owner");
+
+    where wallet comes from the registry, not from the caller.
+
+    The consent routes previously took a patient_account_index from the
+    request body, defaulting to 0. That worked only while registration also
+    defaulted to account 0. Once registration began assigning the first
+    unlinked wallet, every patient past the first was registered against one
+    address and tried to consent from another, so the contract refused and
+    the route returned a bare 400.
+
+    Looking the address up here removes the caller's ability to choose it at
+    all, which is also the safer shape: the wallet is a property of the
+    patient, never a request parameter.
+    """
+    pid_bytes32 = patient_id_to_bytes32(patient_id)
+    wallet, _metadata_hash, _registered_at, exists = (
+        patient_registry.functions.getPatient(pid_bytes32).call()
+    )
+    return wallet if exists else None
+
+
 def next_unlinked_account():
     """First node account not yet linked to a patient, or None.
 
@@ -826,9 +854,11 @@ def grant_access():
     Body JSON:
         {
             "patient_id": "patient_001",
-            "patient_account_index": 0,
             "provider_address": "0x..."
         }
+
+    patient_account_index is no longer accepted. The signing wallet is read
+    from PatientRegistry, since the contract requires that exact address.
     """
     refusal = rate_limited("write")
     if refusal is not None:
@@ -836,7 +866,6 @@ def grant_access():
 
     data = request.get_json(silent=True) or {}
     patient_id = data.get("patient_id")
-    patient_index = data.get("patient_account_index", 0)
     provider_address = data.get("provider_address")
 
     if not patient_id or not provider_address:
@@ -849,7 +878,16 @@ def grant_access():
     require_contracts()
 
     pid_bytes32 = patient_id_to_bytes32(patient_id)
-    patient_wallet = get_account(patient_index)
+
+    # The wallet is a property of the patient, read from the registry. It is
+    # never taken from the request: AccessControl checks msg.sender against
+    # exactly this address, so a caller-supplied index can only be wrong.
+    patient_wallet = registered_wallet(patient_id)
+    if patient_wallet is None:
+        return jsonify({
+            "error": "patient is not registered on-chain",
+            "patient_id": patient_id,
+        }), 404
 
     try:
         tx_hash = access_control.functions.grantAccess(
@@ -876,9 +914,11 @@ def revoke_access():
     Body JSON:
         {
             "patient_id": "patient_001",
-            "patient_account_index": 0,
             "provider_address": "0x..."
         }
+
+    patient_account_index is no longer accepted. The signing wallet is read
+    from PatientRegistry, since the contract requires that exact address.
     """
     refusal = rate_limited("write")
     if refusal is not None:
@@ -886,7 +926,6 @@ def revoke_access():
 
     data = request.get_json(silent=True) or {}
     patient_id = data.get("patient_id")
-    patient_index = data.get("patient_account_index", 0)
     provider_address = data.get("provider_address")
 
     if not patient_id or not provider_address:
@@ -899,7 +938,16 @@ def revoke_access():
     require_contracts()
 
     pid_bytes32 = patient_id_to_bytes32(patient_id)
-    patient_wallet = get_account(patient_index)
+
+    # The wallet is a property of the patient, read from the registry. It is
+    # never taken from the request: AccessControl checks msg.sender against
+    # exactly this address, so a caller-supplied index can only be wrong.
+    patient_wallet = registered_wallet(patient_id)
+    if patient_wallet is None:
+        return jsonify({
+            "error": "patient is not registered on-chain",
+            "patient_id": patient_id,
+        }), 404
 
     try:
         tx_hash = access_control.functions.revokeAccess(
