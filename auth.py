@@ -227,6 +227,15 @@ STAFF_ROLES = frozenset({
     "admin", "treating_doctor", "doctor", "nurse", "pharmacist", "researcher",
 })
 
+#: May view the storage inventory.
+#:
+#: Narrower than STAFF_ROLES on purpose. The database view is an operator's
+#: index of every patient and every record in the store, so it discloses who
+#: exists and how much is held on each of them, independently of any access
+#: decision about the records themselves. A nurse, pharmacist or researcher has
+#: no need for that, and a patient certainly does not.
+DATABASE_ROLES = frozenset({"admin", "treating_doctor", "doctor"})
+
 
 def home_path(role: str) -> str:
     """The dashboard a role should land on after signing in.

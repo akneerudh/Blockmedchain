@@ -43,6 +43,7 @@ import config
 import deploy_contracts
 import limits
 from auth import (
+    DATABASE_ROLES,
     REGISTRAR_ROLES,
     SANDBOX_ACCOUNTS,
     STAFF_ROLES,
@@ -172,6 +173,7 @@ def inject_deployment_context():
         "hosted": HOSTED,
         "identity": current_identity(),
         "registrar_roles": REGISTRAR_ROLES,
+        "database_roles": DATABASE_ROLES,
         "uploader_roles": UPLOADER_ROLES,
         "staff_roles": STAFF_ROLES,
     }
@@ -1299,7 +1301,7 @@ def audit_view():
 
 
 @app.route("/database", methods=["GET"])
-@page_roles_required(*STAFF_ROLES)
+@page_roles_required(*DATABASE_ROLES)
 def database_view():
     return render_template("database.html")
 
@@ -1310,7 +1312,7 @@ def how_it_works_view():
 
 
 @app.route("/api/database", methods=["GET"])
-@login_required
+@roles_required(*DATABASE_ROLES)
 def api_database():
     """Return a snapshot of the off-chain data store: every patient directory
     and the encrypted record files within it (the closest thing this system
@@ -1319,17 +1321,14 @@ def api_database():
     total_records = 0
     total_bytes = 0
 
-    # A patient sees only their own row. This view is an operator's inventory
-    # of the whole store, and leaving it open to every signed-in account meant
-    # any patient could enumerate every other patient's id and record count.
-    identity = current_identity()
-    own_only = identity["patient_id"] if identity["role"] == "patient" else None
-
+    # No per-role filtering here any more. The route is closed to everyone
+    # outside DATABASE_ROLES, so the only callers are the operator roles this
+    # inventory is for. Scoping rows by caller would be dead code that implied
+    # patients can reach this.
+    #
     # patient_dirs skips framework state directories such as _sessions, which
     # sit alongside patient directories but are not patients.
     for patient_dir in patient_dirs(STORAGE_ROOT):
-        if own_only is not None and patient_dir.name != own_only:
-            continue
         records = []
         for record_file in sorted(
             patient_dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True
@@ -1353,8 +1352,7 @@ def api_database():
         })
 
     return jsonify({
-        "storage_root": str(STORAGE_ROOT) if own_only is None else None,
-        "scoped_to": own_only,
+        "storage_root": str(STORAGE_ROOT),
         "total_patients": len(patients),
         "total_records": total_records,
         "total_bytes": total_bytes,
