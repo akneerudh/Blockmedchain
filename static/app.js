@@ -153,8 +153,14 @@ async function signOut() {
         // Clearing local state matters more than the round trip succeeding.
     }
     identity = null;
-    await refreshSession();
-    toast("info", "Signed out", "Sign in again to make further requests.");
+
+    // Leave for the landing page rather than staying put. Signing out on a
+    // dashboard left the previous user's details on screen, on a page the
+    // session no longer has access to, until the next background call came
+    // back 401 and popped the sign-in dialog over it. Navigating away also
+    // discards that rendered data instead of leaving it for whoever is at
+    // the machine next.
+    window.location.href = "/";
 }
 
 /**
