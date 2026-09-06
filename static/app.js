@@ -50,19 +50,38 @@ async function refreshSession() {
 }
 
 function renderSession(accountNames) {
+    // Each block guards its own elements. A single early return here meant
+    // the landing page, which has no topbar, also lost its call to action and
+    // its account list, leaving a sign-in dialog with an empty dropdown.
     const chip = document.getElementById("sessionChip");
     const btn = document.getElementById("sessionBtn");
-    if (!chip || !btn) return;
+    if (chip && btn) {
+        if (identity) {
+            chip.hidden = false;
+            chip.textContent = `${identity.username} · ${identity.role}`;
+            btn.textContent = "Sign out";
+            btn.onclick = signOut;
+        } else {
+            chip.hidden = true;
+            btn.textContent = "Sign in";
+            btn.onclick = openSignIn;
+        }
+    }
 
-    if (identity) {
-        chip.hidden = false;
-        chip.textContent = `${identity.username} · ${identity.role}`;
-        btn.textContent = "Sign out";
-        btn.onclick = signOut;
-    } else {
-        chip.hidden = true;
-        btn.textContent = "Sign in";
-        btn.onclick = openSignIn;
+    // Landing page. It has no topbar, so its nav button carries the state:
+    // a way in when signed out, a way through when signed in.
+    const landingCta = document.getElementById("landingCta");
+    if (landingCta) {
+        if (identity) {
+            landingCta.textContent = "Open dashboard";
+            landingCta.onclick = () => {
+                window.location.href =
+                    identity.role === "patient" ? "/patient" : "/provider";
+            };
+        } else {
+            landingCta.textContent = "Sign in";
+            landingCta.onclick = openSignIn;
+        }
     }
 
     const list = document.getElementById("signInAccounts");
@@ -185,6 +204,10 @@ async function checkConnection() {
         const dot = document.querySelector(".status-dot");
         const text = document.querySelector(".status-text");
 
+        // The landing page has no sidebar, so there is nothing to update.
+        // Without this the function threw and took the rest of init with it.
+        if (!dot || !text) return;
+
         // chain_connected, not ganache_connected. The project moved to Anvil
         // and the old field name silently reported "offline" against a
         // perfectly healthy chain.
@@ -205,6 +228,7 @@ async function checkConnection() {
     } catch {
         const dot = document.querySelector(".status-dot");
         const text = document.querySelector(".status-text");
+        if (!dot || !text) return;
         dot.className = "status-dot disconnected";
         text.textContent = "API Offline";
     }
