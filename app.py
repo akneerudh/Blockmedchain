@@ -43,6 +43,7 @@ import config
 import deploy_contracts
 import limits
 from auth import (
+    DATABASE_ROLES,
     REGISTRAR_ROLES,
     SANDBOX_ACCOUNTS,
     STAFF_ROLES,
@@ -55,6 +56,7 @@ from auth import (
     requester_for,
     roles_required,
     sandbox_password,
+    set_patient_password,
     verify_credentials,
 )
 from ahe_dha import evaluate_access, explain
@@ -171,6 +173,7 @@ def inject_deployment_context():
         "hosted": HOSTED,
         "identity": current_identity(),
         "registrar_roles": REGISTRAR_ROLES,
+        "database_roles": DATABASE_ROLES,
         "uploader_roles": UPLOADER_ROLES,
         "staff_roles": STAFF_ROLES,
     }
@@ -191,6 +194,34 @@ def page_login_required(view):
         return view(*args, **kwargs)
 
     return wrapper
+
+
+def page_roles_required(*allowed):
+    """Restrict a dashboard page to particular roles.
+
+    Filtering the sidebar hid the wrong pages but did not close them: typing
+    /database as a patient still rendered the operator's inventory of the whole
+    store. Nav is a convenience; this is the gate.
+
+    A signed-out visitor is sent to sign in. A signed-in one on the wrong page
+    is redirected to their own dashboard rather than shown an error, since
+    there is always somewhere correct to send them.
+    """
+    allowed_set = {r.lower() for r in allowed}
+
+    def decorator(view):
+        @wraps(view)
+        def wrapper(*args, **kwargs):
+            identity = current_identity()
+            if identity is None:
+                return redirect("/?signin=1")
+            if identity["role"].lower() not in allowed_set:
+                return redirect(home_path(identity["role"]))
+            return view(*args, **kwargs)
+
+        return wrapper
+
+    return decorator
 
 
 def safe_error(exc, message, status=400, **extra):
@@ -387,6 +418,44 @@ def corpus_counts():
 def get_account(index: int = 0) -> str:
     """Get an unlocked node account by index."""
     return w3.eth.accounts[index]
+
+
+def provider_wallet_for(username: str):
+    """A stable node wallet for a staff account, or None.
+
+    AccessControl records consent against an address, but staff accounts have
+    no wallet of their own: only patients are assigned one, and that happens
+    at registration because the registry binds one patient per wallet.
+    Without an address for the requester there is nothing to check consent
+    against, so consent could be recorded but never enforced.
+
+    Staff are therefore given a deterministic address, taken from the far end
+    of the node's account list. Patients are assigned from index 0 upward by
+    next_unlinked_account, so allocating staff downward from the top keeps the
+    two sets from colliding until the chain is nearly exhausted.
+
+    This is a demo-scale stand-in for a real provider directory. It is stable
+    across restarts because it depends only on the account ordering and the
+    fixed staff table, not on any stored state.
+    """
+    staff = sorted(SANDBOX_ACCOUNTS)
+    if username not in staff:
+        return None
+    accounts = w3.eth.accounts
+    index = len(accounts) - 1 - staff.index(username)
+    if index < 0:
+        return None
+    return accounts[index]
+
+
+def consent_recorded(patient_id: str, provider_address: str) -> bool:
+    """Whether the patient has granted this provider access on-chain."""
+    if provider_address is None:
+        return False
+    return access_control.functions.hasAccess(
+        patient_id_to_bytes32(patient_id),
+        Web3.to_checksum_address(provider_address),
+    ).call()
 
 
 def registered_wallet(patient_id: str):
@@ -879,6 +948,62 @@ def retrieve(patient_id, record_id):
             "decision": exc.decision,
         }), 403
 
+    # Parameter 4 has granted. Consent is the second, independent gate.
+    #
+    # Until now grantAccess and revokeAccess wrote to the chain and produced an
+    # audit trail, but nothing read them back: hasAccess was called only by the
+    # gas benchmark. Reads were decided entirely by role scoring, so a provider
+    # the patient had never granted could read, and revoking changed nothing.
+    # That left the framework's central claim, that patients control access
+    # rather than the institution, resting on a record nobody consulted.
+    #
+    # Two cases legitimately bypass consent, and both are recorded:
+    #   the data subject, who does not need permission to read their own chart
+    #   break-glass, whose whole purpose is access when consent cannot be given
+    consent = {
+        "required": True,
+        "granted": False,
+        "provider": None,
+        "bypass": None,
+    }
+    if requester["is_owner"]:
+        consent.update(required=False, granted=True, bypass="data subject")
+    elif requester["emergency"]:
+        # Keyed on the declared emergency, not on decision["override"].
+        # override is set only when break-glass had to rescue a weight that
+        # fell short, so keying on it inverted the intent: a nurse whose
+        # weight already cleared the threshold was blocked by consent, while
+        # a lower-scoring clinician in the same emergency was let through.
+        # requester["emergency"] is already false for non-clinical roles,
+        # so a researcher still cannot declare its way past consent.
+        consent.update(required=False, granted=True, bypass="emergency break-glass")
+    else:
+        provider_address = provider_wallet_for(requester["username"])
+        consent["provider"] = provider_address
+        try:
+            consent["granted"] = consent_recorded(patient_id, provider_address)
+        except Exception as exc:
+            app.logger.exception("consent lookup failed", exc_info=exc)
+            # Fail closed. An unreadable consent record is not consent.
+            return safe_error(
+                exc, "could not verify consent", status=503,
+                record_id=record_id, patient_id=patient_id,
+            )
+
+        if not consent["granted"]:
+            return jsonify({
+                "error": "access denied",
+                "detail": (
+                    "the patient has not granted this provider access. "
+                    "Parameter 4 was satisfied; consent was not."
+                ),
+                "record_id": record_id,
+                "patient_id": patient_id,
+                "requester": requester,
+                "decision": decision,
+                "consent": consent,
+            }), 403
+
     return jsonify({
         "status": "retrieved",
         "record_id": record_id,
@@ -889,6 +1014,7 @@ def retrieve(patient_id, record_id):
         "timestamp": on_chain[4],
         "requester": requester,
         "access_decision": decision,
+        "consent": consent,
         "record": decrypted,
     })
 
@@ -931,8 +1057,23 @@ def grant_access():
     patient_id = data.get("patient_id")
     provider_address = data.get("provider_address")
 
+    # A patient should not have to paste a hex address to name their doctor.
+    # provider_username resolves through the same deterministic mapping the
+    # read path uses, so what is granted is exactly what will be checked.
+    provider_username = data.get("provider_username")
+    if provider_username and not provider_address:
+        provider_address = provider_wallet_for(provider_username.strip().lower())
+        if provider_address is None:
+            return jsonify({
+                "error": "unknown provider",
+                "provider_username": provider_username,
+            }), 400
+
     if not patient_id or not provider_address:
-        return jsonify({"error": "patient_id and provider_address are required"}), 400
+        return jsonify({
+            "error": "patient_id and one of provider_username or "
+                     "provider_address are required",
+        }), 400
 
     refusal = own_patient_or_403(patient_id)
     if refusal is not None:
@@ -991,8 +1132,23 @@ def revoke_access():
     patient_id = data.get("patient_id")
     provider_address = data.get("provider_address")
 
+    # A patient should not have to paste a hex address to name their doctor.
+    # provider_username resolves through the same deterministic mapping the
+    # read path uses, so what is granted is exactly what will be checked.
+    provider_username = data.get("provider_username")
+    if provider_username and not provider_address:
+        provider_address = provider_wallet_for(provider_username.strip().lower())
+        if provider_address is None:
+            return jsonify({
+                "error": "unknown provider",
+                "provider_username": provider_username,
+            }), 400
+
     if not patient_id or not provider_address:
-        return jsonify({"error": "patient_id and provider_address are required"}), 400
+        return jsonify({
+            "error": "patient_id and one of provider_username or "
+                     "provider_address are required",
+        }), 400
 
     refusal = own_patient_or_403(patient_id)
     if refusal is not None:
@@ -1032,7 +1188,20 @@ def revoke_access():
 @app.route("/audit/<patient_id>", methods=["GET"])
 @login_required
 def audit_trail(patient_id):
-    """Return full audit trail for a patient from on-chain events."""
+    """Return full audit trail for a patient from on-chain events.
+
+    Staff see any patient's trail, which is the point of an audit view. A
+    patient sees only their own: the endpoint previously took any patient_id
+    from any signed-in account, so one patient could read another's
+    registration, upload and consent history.
+    """
+    identity = current_identity()
+    if identity["role"].lower() == "patient" and identity["patient_id"] != patient_id:
+        return jsonify({
+            "error": "you can only view your own audit trail",
+            "patient_id": patient_id,
+        }), 403
+
     require_contracts()
 
     pid_bytes32 = patient_id_to_bytes32(patient_id)
@@ -1114,13 +1283,13 @@ def index():
 
 
 @app.route("/patient", methods=["GET"])
-@page_login_required
+@page_roles_required("patient")
 def patient_view():
     return render_template("patient.html")
 
 
 @app.route("/provider", methods=["GET"])
-@page_login_required
+@page_roles_required(*STAFF_ROLES)
 def provider_view():
     return render_template("provider.html")
 
@@ -1132,7 +1301,7 @@ def audit_view():
 
 
 @app.route("/database", methods=["GET"])
-@page_login_required
+@page_roles_required(*DATABASE_ROLES)
 def database_view():
     return render_template("database.html")
 
@@ -1143,7 +1312,7 @@ def how_it_works_view():
 
 
 @app.route("/api/database", methods=["GET"])
-@login_required
+@roles_required(*DATABASE_ROLES)
 def api_database():
     """Return a snapshot of the off-chain data store: every patient directory
     and the encrypted record files within it (the closest thing this system
@@ -1152,6 +1321,11 @@ def api_database():
     total_records = 0
     total_bytes = 0
 
+    # No per-role filtering here any more. The route is closed to everyone
+    # outside DATABASE_ROLES, so the only callers are the operator roles this
+    # inventory is for. Scoping rows by caller would be dead code that implied
+    # patients can reach this.
+    #
     # patient_dirs skips framework state directories such as _sessions, which
     # sit alongside patient directories but are not patients.
     for patient_dir in patient_dirs(STORAGE_ROOT):
@@ -1226,13 +1400,25 @@ def api_chain():
             app.logger.exception("reading anchor head failed", exc_info=exc)
             published = {"exists": False, "error": "could not read the head"}
 
+    # The chain is global, so its length and head are shared facts and stay
+    # visible to everyone. The per-entry list is not: each entry names the
+    # patient it belongs to, so an unfiltered list hands any signed-in patient
+    # a roster of everyone else.
+    identity = current_identity()
+    entries = anchor_chain.to_dict()["records"]
+    if identity["role"] == "patient":
+        entries = [
+            e for e in entries if e.get("patient_id") == identity["patient_id"]
+        ]
+
     return jsonify({
         "length": len(anchor_chain),
         "head": local_head,
         "intact": broken_at is None,
         "tamper_index": broken_at,
         "on_chain": published,
-        "records": anchor_chain.to_dict()["records"],
+        "records": entries,
+        "records_scoped": identity["role"] == "patient",
     })
 
 
@@ -1275,6 +1461,169 @@ def api_sensitivity():
     if not isinstance(record, dict):
         return jsonify({"error": "record object is required"}), 400
     return jsonify(explain(record))
+
+
+@app.route("/api/me", methods=["GET"])
+@roles_required("patient")
+def api_me():
+    """Everything the signed-in patient can be told about themselves.
+
+    Deliberately excludes the password. It is stored as a PBKDF2-HMAC-SHA256
+    hash over a per-account salt, so there is nothing to return: recovering it
+    would mean storing it reversibly, which would undermine the same
+    confidentiality the framework claims for the records themselves. A patient
+    who has lost their password sets a new one at /change-password.
+
+    Scoped to the caller. A patient sees their own record inventory, their own
+    wallet and their own consent grants, never anyone else's.
+    """
+    identity = current_identity()
+    patient_id = identity["patient_id"]
+
+    profile = {
+        "patient_id": patient_id,
+        "username": identity["username"],
+        "role": identity["role"],
+        "regulation": identity["regulation"],
+        "password": None,
+        "password_note": (
+            "Stored only as a salted PBKDF2 hash and cannot be displayed. "
+            "Set a new one below if you have lost it."
+        ),
+        "registered": False,
+        "wallet": None,
+        "records": [],
+        "granted_providers": [],
+    }
+
+    if patient_id is None:
+        return jsonify(profile)
+
+    # On-chain registry entry.
+    if patient_registry is not None:
+        try:
+            wallet, _meta, registered_at, exists = (
+                patient_registry.functions.getPatient(
+                    patient_id_to_bytes32(patient_id)
+                ).call()
+            )
+            profile["registered"] = bool(exists)
+            if exists:
+                profile["wallet"] = wallet
+                profile["registered_at"] = registered_at
+        except Exception as exc:
+            app.logger.exception("registry lookup failed", exc_info=exc)
+
+    # The patient's own records, with the sensitivity that decided how each
+    # one was protected. This is the clearest place to show that two records
+    # for the same person can be treated differently.
+    patient_dir = STORAGE_ROOT / patient_id
+    if patient_dir.exists():
+        for record_file in sorted(
+            patient_dir.glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True
+        ):
+            try:
+                envelope = json.loads(record_file.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, OSError):
+                continue
+            sensitivity = envelope.get("sensitivity", {})
+            session_info = envelope.get("session", {})
+            profile["records"].append({
+                "record_id": envelope.get("record_id", record_file.stem),
+                "created_at": envelope.get("created_at"),
+                "sensitivity_score": sensitivity.get("score"),
+                "tier": sensitivity.get("tier"),
+                "tier_name": sensitivity.get("tier_name"),
+                "cipher": session_info.get("cipher"),
+                "key_bits": session_info.get("key_bits"),
+                "anchor_index": envelope.get("anchor", {}).get("index"),
+            })
+
+    # Who this patient has granted access to, resolved back to names.
+    if access_control is not None:
+        try:
+            addresses = access_control.functions.getProviders(
+                patient_id_to_bytes32(patient_id)
+            ).call()
+            by_address = {
+                provider_wallet_for(name): name for name in SANDBOX_ACCOUNTS
+            }
+            for address in addresses:
+                if consent_recorded(patient_id, address):
+                    profile["granted_providers"].append({
+                        "address": address,
+                        "username": by_address.get(address),
+                    })
+        except Exception as exc:
+            app.logger.exception("provider lookup failed", exc_info=exc)
+
+    return jsonify(profile)
+
+
+@app.route("/change-password", methods=["POST"])
+@roles_required("patient")
+def change_password():
+    """Let a patient replace their generated password with one they choose.
+
+    This is the answer to "I cannot see my password". The stored hash is not
+    reversible, so the only safe recovery is to set a new secret, and only
+    the account holder can do it because the current password is required.
+
+    Body JSON:
+        { "current_password": "...", "new_password": "..." }
+    """
+    refusal = rate_limited("login")
+    if refusal is not None:
+        return refusal
+
+    identity = current_identity()
+    data = request.get_json(silent=True) or {}
+    current = data.get("current_password")
+    new = data.get("new_password")
+
+    if not isinstance(new, str) or len(new) < 8:
+        return jsonify({
+            "error": "the new password must be at least 8 characters",
+        }), 400
+
+    # Re-authenticate. A live session is not on its own permission to change
+    # the credential that session was created with.
+    if verify_credentials(identity["username"], current or "") is None:
+        return jsonify({"error": "current password is incorrect"}), 403
+
+    if not set_patient_password(identity["username"], new):
+        return jsonify({
+            "error": "this account's password cannot be changed here",
+            "detail": "fixed demo accounts share a password set in the environment",
+        }), 400
+
+    return jsonify({
+        "status": "password changed",
+        "username": identity["username"],
+        "detail": "sign in with the new password from now on",
+    })
+
+
+@app.route("/api/providers", methods=["GET"])
+@login_required
+def api_providers():
+    """Staff accounts a patient can grant access to, with their addresses.
+
+    Consent is recorded against an address, but nobody knows a doctor by their
+    wallet. This lets the consent form offer names while still sending, and
+    checking, the address the contract stores.
+    """
+    providers = []
+    for username in sorted(SANDBOX_ACCOUNTS):
+        role, _patient_id, _regulation = SANDBOX_ACCOUNTS[username]
+        if role.lower() not in STAFF_ROLES:
+            continue
+        providers.append({
+            "username": username,
+            "role": role,
+            "address": provider_wallet_for(username),
+        })
+    return jsonify({"providers": providers})
 
 
 @app.route("/api/status", methods=["GET"])

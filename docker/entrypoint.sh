@@ -35,6 +35,32 @@ fi
 # --state loads the file if it exists and dumps on exit; --state-interval
 # also dumps periodically, so an ungraceful stop does not lose the
 # deployment along with every anchored hash.
+# A truncated state file is fatal to anvil and unrecoverable on its own:
+#
+#   error: invalid value '/data/anvil_state.json' for '--state <PATH>':
+#   failed to parse json file: EOF while parsing a value at line 1 column 0
+#
+# --state-interval writes periodically, so a machine stopped mid-dump leaves a
+# half-written file. anvil then refuses to start, the wait below times out, the
+# machine restarts, and it loops forever with the app permanently down.
+#
+# Losing the chain is recoverable: deploy_contracts.py redeploys, and the
+# off-chain records, patient accounts and keys all live elsewhere on the volume.
+# An app that will not boot is not recoverable. So a state file that does not
+# parse is set aside rather than trusted.
+if [ -s "${STATE_FILE}" ]; then
+    if ! python -c "import json,sys; json.load(open(sys.argv[1]))" "${STATE_FILE}" 2>/dev/null; then
+        BACKUP="${STATE_FILE}.corrupt-$(date +%s)"
+        echo "[entrypoint] WARNING: ${STATE_FILE} is not valid JSON."
+        echo "[entrypoint] Moving it to ${BACKUP} and starting a fresh chain."
+        echo "[entrypoint] Contracts will redeploy. Off-chain records are untouched."
+        mv "${STATE_FILE}" "${BACKUP}"
+    fi
+elif [ -e "${STATE_FILE}" ]; then
+    echo "[entrypoint] ${STATE_FILE} is empty. Removing it and starting fresh."
+    rm -f "${STATE_FILE}"
+fi
+
 echo "[entrypoint] starting anvil"
 # --accounts must cover limits.MAX_PATIENTS. PatientRegistry binds one patient
 # per wallet, so the number of funded accounts is a hard ceiling on how many

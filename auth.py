@@ -179,6 +179,29 @@ def create_patient_account(patient_id: str, regulation: str = "HIPAA"):
     return {"username": patient_id, "password": password, "created": True}
 
 
+def set_patient_password(username: str, new_password: str) -> bool:
+    """Replace a generated account's password. False if there is no such account.
+
+    Only generated accounts can be changed here. The fixed demo logins share
+    one password that comes from the environment, so rewriting it per account
+    would make the sandbox behave inconsistently for no gain.
+
+    A new salt is drawn as well as a new hash, so two accounts that happen to
+    choose the same password still store different hashes.
+    """
+    accounts = load_patient_accounts()
+    record = accounts.get(username)
+    if record is None:
+        return False
+
+    salt = secrets.token_hex(16)
+    record["salt"] = salt
+    record["password_hash"] = _hash_password(new_password, salt)
+    accounts[username] = record
+    save_patient_accounts(accounts)
+    return True
+
+
 def account_exists(username: str) -> bool:
     """True when the username names a sandbox or a generated account."""
     if username in SANDBOX_ACCOUNTS:
@@ -203,6 +226,15 @@ UPLOADER_ROLES = frozenset({"admin", "treating_doctor", "doctor", "nurse"})
 STAFF_ROLES = frozenset({
     "admin", "treating_doctor", "doctor", "nurse", "pharmacist", "researcher",
 })
+
+#: May view the storage inventory.
+#:
+#: Narrower than STAFF_ROLES on purpose. The database view is an operator's
+#: index of every patient and every record in the store, so it discloses who
+#: exists and how much is held on each of them, independently of any access
+#: decision about the records themselves. A nurse, pharmacist or researcher has
+#: no need for that, and a patient certainly does not.
+DATABASE_ROLES = frozenset({"admin", "treating_doctor", "doctor"})
 
 
 def home_path(role: str) -> str:

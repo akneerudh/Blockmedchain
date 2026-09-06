@@ -139,6 +139,22 @@ footer { background:var(--teal-deep); border-top:1px solid rgba(255,255,255,.1);
   footer { padding:28px 20px; }
   .cta-band { padding:56px 24px; }
 }
+
+.signin-dialog { margin: auto; border: 1px solid rgba(0,0,0,.14); border-radius: 14px; padding: 28px; background: #fff; color: var(--ink); max-width: 420px; width: calc(100% - 32px); box-shadow: 0 18px 48px rgba(0,0,0,.18); font-family: var(--sans); }
+.signin-dialog::backdrop { background: rgba(26,26,26,.45); }
+.signin-title { font-family: var(--serif); font-size: 22px; font-weight: 400; margin: 0 0 8px; }
+.signin-note { font-size: 13px; line-height: 1.55; color: var(--ink-sec); margin: 0 0 18px; }
+.signin-dialog label { display: block; font-size: 12px; font-weight: 600; color: var(--ink-sec); margin: 14px 0 6px; }
+.signin-dialog input { width: 100%; padding: 10px 12px; border: 1px solid rgba(0,0,0,.18); border-radius: 8px; font-size: 14px; font-family: var(--sans); }
+.signin-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
+.signin-actions button { padding: 10px 18px; border-radius: 999px; font-size: 14px; font-weight: 600; cursor: pointer; font-family: var(--sans); }
+.signin-actions .cancel { background: transparent; border: 1.5px solid rgba(0,0,0,.18); color: var(--ink); }
+.signin-actions .go { background: var(--ink); color: #fff; border: none; }
+button.nav-cta { border: none; cursor: pointer; font-family: var(--sans); }
+.toast-container { position: fixed; bottom: 24px; right: 24px; display: flex; flex-direction: column; gap: 10px; z-index: 999; }
+.toast { background: #fff; border: 1px solid rgba(0,0,0,.14); border-radius: 10px; padding: 12px 16px; box-shadow: 0 8px 24px rgba(0,0,0,.12); font-size: 13px; max-width: 320px; }
+.toast-title { font-weight: 600; margin-bottom: 2px; }
+.toast-message { color: var(--ink-sec); }
 </style>
 </head>
 <body>
@@ -148,7 +164,7 @@ footer { background:var(--teal-deep); border-top:1px solid rgba(255,255,255,.1);
   <div class="nav-links">
     <a class="nav-link" href="#features">Features</a>
     <a class="nav-link" href="#how">How it works</a>
-    <a class="nav-cta" href="/patient">Open Dashboard</a>
+    <button class="nav-cta" id="landingCta" type="button" onclick="openSignIn()">Sign in</button>
   </div>
 </nav>
 
@@ -504,5 +520,27 @@ function runAnim(){
 runAnim();
 window.addEventListener('resize', ()=>{ if(animRaf) cancelAnimationFrame(animRaf); runAnim(); });
 </script>
+
+<dialog id="signInDialog" class="signin-dialog">
+  <form method="dialog" onsubmit="return false;">
+    <h2 class="signin-title">Sign in</h2>
+    <p class="signin-note">
+      A research demo on synthetic data. The role you sign in as decides what
+      you can see: a patient controls consent, a clinician reads records.
+    </p>
+    <label for="signInUser">Account</label>
+    <input id="signInUser" list="signInAccounts" autocomplete="username" placeholder="username or patient id">
+    <datalist id="signInAccounts"></datalist>
+    <label for="signInPass">Password</label>
+    <input id="signInPass" type="password" autocomplete="current-password" placeholder="password">
+    <div class="signin-actions">
+      <button type="button" class="cancel" onclick="closeSignIn()">Cancel</button>
+      <button type="button" class="go" onclick="submitSignIn()">Sign in</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toastContainer" class="toast-container"></div>
+<script src="/static/app.js"></script>
 </body>
 </html>

@@ -27,6 +27,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         loadDatabase();
     }
     prefillRetrieveFromQuery();
+    loadProviders();
+    loadMyProfile();
 });
 
 // ============================================================
@@ -49,19 +51,38 @@ async function refreshSession() {
 }
 
 function renderSession(accountNames) {
+    // Each block guards its own elements. A single early return here meant
+    // the landing page, which has no topbar, also lost its call to action and
+    // its account list, leaving a sign-in dialog with an empty dropdown.
     const chip = document.getElementById("sessionChip");
     const btn = document.getElementById("sessionBtn");
-    if (!chip || !btn) return;
+    if (chip && btn) {
+        if (identity) {
+            chip.hidden = false;
+            chip.textContent = `${identity.username} · ${identity.role}`;
+            btn.textContent = "Sign out";
+            btn.onclick = signOut;
+        } else {
+            chip.hidden = true;
+            btn.textContent = "Sign in";
+            btn.onclick = openSignIn;
+        }
+    }
 
-    if (identity) {
-        chip.hidden = false;
-        chip.textContent = `${identity.username} · ${identity.role}`;
-        btn.textContent = "Sign out";
-        btn.onclick = signOut;
-    } else {
-        chip.hidden = true;
-        btn.textContent = "Sign in";
-        btn.onclick = openSignIn;
+    // Landing page. It has no topbar, so its nav button carries the state:
+    // a way in when signed out, a way through when signed in.
+    const landingCta = document.getElementById("landingCta");
+    if (landingCta) {
+        if (identity) {
+            landingCta.textContent = "Open dashboard";
+            landingCta.onclick = () => {
+                window.location.href =
+                    identity.role === "patient" ? "/patient" : "/provider";
+            };
+        } else {
+            landingCta.textContent = "Sign in";
+            landingCta.onclick = openSignIn;
+        }
     }
 
     const list = document.getElementById("signInAccounts");
@@ -132,8 +153,14 @@ async function signOut() {
         // Clearing local state matters more than the round trip succeeding.
     }
     identity = null;
-    await refreshSession();
-    toast("info", "Signed out", "Sign in again to make further requests.");
+
+    // Leave for the landing page rather than staying put. Signing out on a
+    // dashboard left the previous user's details on screen, on a page the
+    // session no longer has access to, until the next background call came
+    // back 401 and popped the sign-in dialog over it. Navigating away also
+    // discards that rendered data instead of leaving it for whoever is at
+    // the machine next.
+    window.location.href = "/";
 }
 
 /**
@@ -184,6 +211,10 @@ async function checkConnection() {
         const dot = document.querySelector(".status-dot");
         const text = document.querySelector(".status-text");
 
+        // The landing page has no sidebar, so there is nothing to update.
+        // Without this the function threw and took the rest of init with it.
+        if (!dot || !text) return;
+
         // chain_connected, not ganache_connected. The project moved to Anvil
         // and the old field name silently reported "offline" against a
         // perfectly healthy chain.
@@ -204,6 +235,7 @@ async function checkConnection() {
     } catch {
         const dot = document.querySelector(".status-dot");
         const text = document.querySelector(".status-text");
+        if (!dot || !text) return;
         dot.className = "status-dot disconnected";
         text.textContent = "API Offline";
     }
@@ -408,10 +440,10 @@ async function retrieveRecord() {
 
 async function grantAccess() {
     const patientId = document.getElementById("accessPatientId").value.trim();
-    const providerAddr = document.getElementById("accessProviderAddr").value.trim();
+    const providerUser = document.getElementById("accessProviderAddr").value.trim();
 
-    if (!patientId || !providerAddr) {
-        toast("error", "Validation Error", "Patient ID and Provider Address are required.");
+    if (!patientId || !providerUser) {
+        toast("error", "Validation Error", "Choose a patient ID and a provider.");
         return;
     }
 
@@ -424,14 +456,14 @@ async function grantAccess() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
                 patient_id: patientId,
-                provider_address: providerAddr,
+                provider_username: providerUser,
             }),
         });
         const data = await res.json();
         if (handledAuthFailure(res, data)) return;
         if (!res.ok) throw new Error(data.error);
 
-        toast("success", "Access Granted", `Provider: ${providerAddr.slice(0, 10)}... | Gas: ${data.gas_used.toLocaleString()}`);
+        toast("success", "Access Granted", `Provider: ${providerUser} | Gas: ${data.gas_used.toLocaleString()}`);
     } catch (err) {
         toast("error", "Grant Failed", err.message);
     } finally {
@@ -441,10 +473,10 @@ async function grantAccess() {
 
 async function revokeAccess() {
     const patientId = document.getElementById("accessPatientId").value.trim();
-    const providerAddr = document.getElementById("accessProviderAddr").value.trim();
+    const providerUser = document.getElementById("accessProviderAddr").value.trim();
 
-    if (!patientId || !providerAddr) {
-        toast("error", "Validation Error", "Patient ID and Provider Address are required.");
+    if (!patientId || !providerUser) {
+        toast("error", "Validation Error", "Choose a patient ID and a provider.");
         return;
     }
 
@@ -457,14 +489,14 @@ async function revokeAccess() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
                 patient_id: patientId,
-                provider_address: providerAddr,
+                provider_username: providerUser,
             }),
         });
         const data = await res.json();
         if (handledAuthFailure(res, data)) return;
         if (!res.ok) throw new Error(data.error);
 
-        toast("success", "Access Revoked", `Provider: ${providerAddr.slice(0, 10)}... | Gas: ${data.gas_used.toLocaleString()}`);
+        toast("success", "Access Revoked", `Provider: ${providerUser} | Gas: ${data.gas_used.toLocaleString()}`);
     } catch (err) {
         toast("error", "Revoke Failed", err.message);
     } finally {
@@ -679,6 +711,143 @@ function showPatientCredentials(login) {
           recovered. The patient needs it to grant or revoke access.</div>
         <button class="btn btn-outline btn-sm" onclick="this.parentElement.hidden = true">Dismiss</button>`;
     panel.hidden = false;
+}
+
+/**
+ * Fill the consent provider picker. Consent is stored against an address, but
+ * a patient knows their doctor by name, so the form shows names and sends a
+ * username the server resolves through the same mapping the read path checks.
+ */
+async function loadProviders() {
+    const select = document.getElementById("accessProviderAddr");
+    if (!select) return;
+    try {
+        const res = await fetch(`${API}/api/providers`);
+        if (!res.ok) return;
+        const data = await res.json();
+        select.innerHTML = '<option value="">Select a provider</option>';
+        (data.providers || []).forEach((p) => {
+            const opt = document.createElement("option");
+            opt.value = p.username;
+            opt.textContent = `${p.username} (${p.role.replace(/_/g, " ")})`;
+            select.appendChild(opt);
+        });
+    } catch {
+        select.innerHTML = '<option value="">Could not load providers</option>';
+    }
+}
+
+// ============================================================
+// Patient profile
+// ============================================================
+
+/**
+ * Load and render everything the patient can be told about themselves.
+ * The password is deliberately absent: it is stored as a salted PBKDF2 hash,
+ * so there is nothing to display. The change form below is the answer to
+ * having lost it.
+ */
+async function loadMyProfile() {
+    const grid = document.getElementById("myProfile");
+    if (!grid) return;
+
+    try {
+        const res = await fetch(`${API}/api/me`);
+        if (!res.ok) {
+            grid.innerHTML = '<div class="profile-empty">Could not load your details.</div>';
+            return;
+        }
+        const me = await res.json();
+
+        const rows = [
+            ["Patient ID", me.patient_id],
+            ["Username", me.username],
+            ["Role", me.role],
+            ["Regulatory regime", me.regulation],
+            ["Registered on-chain", me.registered ? "yes" : "no"],
+            ["Wallet", me.wallet],
+            ["Password", me.password_note],
+        ];
+        grid.innerHTML = rows.map(([k, v]) => `
+            <div class="profile-row">
+                <span class="profile-key">${k}</span>
+                <span class="profile-val">${v === null || v === undefined ? "&mdash;" : v}</span>
+            </div>`).join("");
+
+        // A patient can only ever consent for themselves, so fill the field
+        // and lock it rather than inviting an id they are not allowed to use.
+        const consentId = document.getElementById("accessPatientId");
+        if (consentId && me.patient_id) {
+            consentId.value = me.patient_id;
+            consentId.readOnly = true;
+        }
+
+        const tier = document.getElementById("myTier");
+        if (tier) {
+            tier.textContent = `${me.records.length} record${me.records.length === 1 ? "" : "s"}`;
+        }
+
+        const recs = document.getElementById("myRecords");
+        if (recs) {
+            recs.innerHTML = me.records.length
+                ? me.records.map((r) => `
+                    <div class="profile-record">
+                        <span class="mono-inline">${r.record_id.slice(0, 12)}</span>
+                        <span class="badge badge-${r.tier === 3 ? "red" : r.tier === 2 ? "amber" : "green"}">${r.tier_name}</span>
+                        <span class="profile-meta">score ${r.sensitivity_score} &middot; ${r.cipher} ${r.key_bits}-bit</span>
+                    </div>`).join("")
+                : '<div class="profile-empty">No records yet.</div>';
+        }
+
+        const provs = document.getElementById("myProviders");
+        if (provs) {
+            provs.innerHTML = me.granted_providers.length
+                ? me.granted_providers.map((p) => `
+                    <div class="profile-record">
+                        <span>${p.username || "unknown provider"}</span>
+                        <span class="mono-inline">${p.address.slice(0, 12)}...</span>
+                    </div>`).join("")
+                : '<div class="profile-empty">You have not granted anyone access.</div>';
+        }
+    } catch {
+        grid.innerHTML = '<div class="profile-empty">Could not reach the server.</div>';
+    }
+}
+
+/** Replace the generated password with one the patient chooses. */
+async function changePassword() {
+    const current = document.getElementById("pwCurrent").value;
+    const next = document.getElementById("pwNew").value;
+
+    if (!current || !next) {
+        toast("error", "Validation Error", "Enter your current and new password.");
+        return;
+    }
+    if (next.length < 8) {
+        toast("error", "Too short", "The new password must be at least 8 characters.");
+        return;
+    }
+
+    const btn = event.target;
+    setLoading(btn, true);
+    try {
+        const res = await fetch(`${API}/change-password`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ current_password: current, new_password: next }),
+        });
+        const data = await res.json();
+        if (handledAuthFailure(res, data)) return;
+        if (!res.ok) throw new Error(data.error);
+
+        document.getElementById("pwCurrent").value = "";
+        document.getElementById("pwNew").value = "";
+        toast("success", "Password changed", "Use the new password from now on.");
+    } catch (err) {
+        toast("error", "Change failed", err.message);
+    } finally {
+        setLoading(btn, false);
+    }
 }
 
 // ============================================================
