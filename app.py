@@ -32,15 +32,24 @@ import os
 import secrets
 from pathlib import Path
 
-from flask import Flask, request, jsonify, render_template, session
+from functools import wraps
+
+from flask import (
+    Flask, jsonify, redirect, render_template, request, session,
+)
 from web3 import Web3
 
 import config
 import deploy_contracts
 import limits
 from auth import (
+    REGISTRAR_ROLES,
     SANDBOX_ACCOUNTS,
+    STAFF_ROLES,
+    UPLOADER_ROLES,
+    create_patient_account,
     current_identity,
+    home_path,
     login_required,
     policy_kwargs,
     requester_for,
@@ -148,13 +157,40 @@ if HOSTED:
 
 @app.context_processor
 def inject_deployment_context():
-    """Expose deployment scope to every template.
+    """Expose deployment scope and the signed-in identity to every template.
 
     The synthetic-data banner only renders on a public deployment, so the
     local sandbox stays uncluttered while the hosted one carries the warning
     on every page.
+
+    identity and the role groups let a template omit any control the API
+    would refuse. The API is still the thing that enforces; this only stops
+    the interface offering an action that is going to come back 403.
     """
-    return {"hosted": HOSTED}
+    return {
+        "hosted": HOSTED,
+        "identity": current_identity(),
+        "registrar_roles": REGISTRAR_ROLES,
+        "uploader_roles": UPLOADER_ROLES,
+        "staff_roles": STAFF_ROLES,
+    }
+
+
+def page_login_required(view):
+    """Send a signed-out visitor to the landing page instead of a dashboard.
+
+    The dashboards were reachable signed out, so the forms rendered, were
+    filled in, and only then returned 401. Redirecting means the first thing
+    an unauthenticated visitor sees is the way in.
+    """
+
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        if current_identity() is None:
+            return redirect("/?signin=1")
+        return view(*args, **kwargs)
+
+    return wrapper
 
 
 def safe_error(exc, message, status=400, **extra):
@@ -353,6 +389,34 @@ def get_account(index: int = 0) -> str:
     return w3.eth.accounts[index]
 
 
+def registered_wallet(patient_id: str):
+    """The wallet PatientRegistry holds for this patient, or None.
+
+    Consent must be signed by exactly this address. AccessControl guards both
+    grantAccess and revokeAccess with:
+
+        require(wallet == msg.sender, "Not the patient owner");
+
+    where wallet comes from the registry, not from the caller.
+
+    The consent routes previously took a patient_account_index from the
+    request body, defaulting to 0. That worked only while registration also
+    defaulted to account 0. Once registration began assigning the first
+    unlinked wallet, every patient past the first was registered against one
+    address and tried to consent from another, so the contract refused and
+    the route returned a bare 400.
+
+    Looking the address up here removes the caller's ability to choose it at
+    all, which is also the safer shape: the wallet is a property of the
+    patient, never a request parameter.
+    """
+    pid_bytes32 = patient_id_to_bytes32(patient_id)
+    wallet, _metadata_hash, _registered_at, exists = (
+        patient_registry.functions.getPatient(pid_bytes32).call()
+    )
+    return wallet if exists else None
+
+
 def next_unlinked_account():
     """First node account not yet linked to a patient, or None.
 
@@ -473,7 +537,11 @@ def login():
     session["identity"] = identity
     session.permanent = False
 
-    return jsonify({"status": "signed in", "identity": identity})
+    return jsonify({
+        "status": "signed in",
+        "identity": identity,
+        "home": home_path(identity["role"]),
+    })
 
 
 @app.route("/logout", methods=["POST"])
@@ -490,6 +558,10 @@ def whoami():
     return jsonify({
         "authenticated": identity is not None,
         "identity": identity,
+        "home": home_path(identity["role"]) if identity else None,
+        # Only the fixed demo logins are listed. Generated patient accounts
+        # are deliberately absent: enumerating them would hand out a roster
+        # of every registered patient.
         "accounts": sorted(SANDBOX_ACCOUNTS),
     })
 
@@ -570,6 +642,15 @@ def register_patient():
     except Exception as exc:
         return safe_error(exc, "patient registration failed")
 
+    # Mint the patient's login now that they exist on-chain. Registration
+    # previously produced a keypair, a wallet and a registry entry but no way
+    # for the patient to sign in, which left them unable to exercise consent,
+    # the one right the framework reserves for them.
+    #
+    # The password is returned exactly once, in clear, for the registrar to
+    # hand over. Only its hash is stored, so it cannot be recovered later.
+    account = create_patient_account(patient_id)
+
     return jsonify({
         "status": "registered",
         "patient_id": patient_id,
@@ -577,6 +658,16 @@ def register_patient():
         "tx_hash": receipt.transactionHash.hex(),
         "gas_used": receipt.gasUsed,
         "public_key_pem": serialize_public_key(keys["public_key"]).decode(),
+        "login": {
+            "username": account["username"],
+            "password": account["password"],
+            "created": account["created"],
+            "detail": (
+                "give these to the patient, the password is shown only once"
+                if account["created"]
+                else "this patient already had a login"
+            ),
+        },
     }), 201
 
 
@@ -826,9 +917,11 @@ def grant_access():
     Body JSON:
         {
             "patient_id": "patient_001",
-            "patient_account_index": 0,
             "provider_address": "0x..."
         }
+
+    patient_account_index is no longer accepted. The signing wallet is read
+    from PatientRegistry, since the contract requires that exact address.
     """
     refusal = rate_limited("write")
     if refusal is not None:
@@ -836,7 +929,6 @@ def grant_access():
 
     data = request.get_json(silent=True) or {}
     patient_id = data.get("patient_id")
-    patient_index = data.get("patient_account_index", 0)
     provider_address = data.get("provider_address")
 
     if not patient_id or not provider_address:
@@ -849,7 +941,16 @@ def grant_access():
     require_contracts()
 
     pid_bytes32 = patient_id_to_bytes32(patient_id)
-    patient_wallet = get_account(patient_index)
+
+    # The wallet is a property of the patient, read from the registry. It is
+    # never taken from the request: AccessControl checks msg.sender against
+    # exactly this address, so a caller-supplied index can only be wrong.
+    patient_wallet = registered_wallet(patient_id)
+    if patient_wallet is None:
+        return jsonify({
+            "error": "patient is not registered on-chain",
+            "patient_id": patient_id,
+        }), 404
 
     try:
         tx_hash = access_control.functions.grantAccess(
@@ -876,9 +977,11 @@ def revoke_access():
     Body JSON:
         {
             "patient_id": "patient_001",
-            "patient_account_index": 0,
             "provider_address": "0x..."
         }
+
+    patient_account_index is no longer accepted. The signing wallet is read
+    from PatientRegistry, since the contract requires that exact address.
     """
     refusal = rate_limited("write")
     if refusal is not None:
@@ -886,7 +989,6 @@ def revoke_access():
 
     data = request.get_json(silent=True) or {}
     patient_id = data.get("patient_id")
-    patient_index = data.get("patient_account_index", 0)
     provider_address = data.get("provider_address")
 
     if not patient_id or not provider_address:
@@ -899,7 +1001,16 @@ def revoke_access():
     require_contracts()
 
     pid_bytes32 = patient_id_to_bytes32(patient_id)
-    patient_wallet = get_account(patient_index)
+
+    # The wallet is a property of the patient, read from the registry. It is
+    # never taken from the request: AccessControl checks msg.sender against
+    # exactly this address, so a caller-supplied index can only be wrong.
+    patient_wallet = registered_wallet(patient_id)
+    if patient_wallet is None:
+        return jsonify({
+            "error": "patient is not registered on-chain",
+            "patient_id": patient_id,
+        }), 404
 
     try:
         tx_hash = access_control.functions.revokeAccess(
@@ -1003,21 +1114,25 @@ def index():
 
 
 @app.route("/patient", methods=["GET"])
+@page_login_required
 def patient_view():
     return render_template("patient.html")
 
 
 @app.route("/provider", methods=["GET"])
+@page_login_required
 def provider_view():
     return render_template("provider.html")
 
 
 @app.route("/audit", methods=["GET"])
+@page_login_required
 def audit_view():
     return render_template("audit.html")
 
 
 @app.route("/database", methods=["GET"])
+@page_login_required
 def database_view():
     return render_template("database.html")
 
