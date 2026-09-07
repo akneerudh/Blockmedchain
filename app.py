@@ -157,6 +157,52 @@ if HOSTED:
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 
+@app.after_request
+def security_headers(response):
+    """Set the headers a browser needs to defend the page.
+
+    None of these were present. They matter here because the app renders
+    attacker-supplied content: a record is whatever JSON was posted to
+    /upload, and a stored XSS in the record view executed in the session of
+    every clinician who opened it. Escaping is the fix; these are the layer
+    that limits the damage when an escape is missed somewhere else.
+
+    Content-Security-Policy is the important one. 'unsafe-inline' for styles
+    is needed because the landing page carries an inline <style> block, and
+    for scripts because several templates use inline onclick handlers.
+    Removing both is worth doing later; script-src without 'unsafe-inline'
+    would have blocked the XSS outright rather than merely limiting it.
+    """
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault(
+        "Permissions-Policy", "geolocation=(), microphone=(), camera=()"
+    )
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com "
+        "https://cdnjs.cloudflare.com; "
+        "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com; "
+        "img-src 'self' data:; "
+        "connect-src 'self'; "
+        "frame-ancestors 'none'; "
+        "base-uri 'self'; "
+        "form-action 'self'",
+    )
+
+    # Only meaningful over TLS, and only correct when the platform terminates
+    # it. Sending it from the local sandbox would pin a browser to HTTPS for a
+    # host that does not serve it.
+    if HOSTED:
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+        )
+    return response
+
+
 @app.context_processor
 def inject_deployment_context():
     """Expose deployment scope and the signed-in identity to every template.
@@ -901,6 +947,10 @@ def retrieve(patient_id, record_id):
 
     try:
         patient_id = limits.validate_patient_id(patient_id)
+        # record_id is concatenated into a filesystem path. Traversal is
+        # currently blocked only by Flask's route converter refusing slashes,
+        # which is not something to rely on.
+        record_id = limits.validate_record_id(record_id)
     except limits.QuotaError as exc:
         return jsonify({"error": exc.message}), 400
 
