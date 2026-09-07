@@ -155,6 +155,18 @@ button.nav-cta { border: none; cursor: pointer; font-family: var(--sans); }
 .toast { background: #fff; border: 1px solid rgba(0,0,0,.14); border-radius: 10px; padding: 12px 16px; box-shadow: 0 8px 24px rgba(0,0,0,.12); font-size: 13px; max-width: 320px; }
 .toast-title { font-weight: 600; margin-bottom: 2px; }
 .toast-message { color: var(--ink-sec); }
+
+.privacy { max-width: 820px; margin: 0 auto; padding: 72px 24px 32px; }
+.privacy h2 { font-family: var(--serif); font-size: 32px; font-weight: 400; margin-bottom: 10px; }
+.privacy .lede { color: var(--ink-sec); font-size: 16px; line-height: 1.65; margin-bottom: 28px; }
+.privacy h3 { font-size: 15px; font-weight: 600; margin: 26px 0 8px; }
+.privacy p { color: var(--ink-sec); font-size: 14.5px; line-height: 1.7; margin-bottom: 10px; }
+.privacy ul { color: var(--ink-sec); font-size: 14.5px; line-height: 1.7; margin: 0 0 10px 20px; }
+.privacy li { margin-bottom: 5px; }
+.privacy strong { color: var(--ink); font-weight: 600; }
+.privacy .warn { border-left: 3px solid var(--sienna); background: var(--sienna-light); padding: 14px 18px; border-radius: 0 8px 8px 0; margin: 18px 0; }
+.privacy .warn p { color: var(--ink); margin: 0; }
+.privacy a { color: var(--teal); }
 </style>
 </head>
 <body>
@@ -164,6 +176,7 @@ button.nav-cta { border: none; cursor: pointer; font-family: var(--sans); }
   <div class="nav-links">
     <a class="nav-link" href="#features">Features</a>
     <a class="nav-link" href="#how">How it works</a>
+      <a class="nav-link" href="#privacy">Your data</a>
     <button class="nav-cta" id="landingCta" type="button" onclick="openSignIn()">Sign in</button>
   </div>
 </nav>
@@ -332,6 +345,86 @@ button.nav-cta { border: none; cursor: pointer; font-family: var(--sans); }
 </section>
 
 <!-- CTA BAND -->
+
+<section class="privacy" id="privacy">
+  <h2>About this demo and your data</h2>
+  <p class="lede">
+    This is a final-year research project, not a product and not a medical
+    service. It is written plainly because a standard privacy policy would
+    imply protections this system does not have.
+  </p>
+
+  <div class="warn">
+    <p><strong>Do not enter real patient information, or anything about a real
+    person.</strong> The dataset behind this project is synthetic. Anything you
+    type into the record form is stored on the server and can be read by the
+    operator.</p>
+  </div>
+
+  <h3>Who runs this</h3>
+  <p>
+    Anirudh Kottakota, as an individual student project. Not operated by, and
+    not the responsibility of, any hospital or institution. Contact:
+    <a href="mailto:kkanirudh05@gmail.com">kkanirudh05@gmail.com</a>.
+  </p>
+
+  <h3>What is collected</h3>
+  <ul>
+    <li>Whatever you type into the record form, including any clinical fields</li>
+    <li>The username and password you sign in with</li>
+    <li>Consent decisions, recorded on a blockchain running inside the server</li>
+  </ul>
+  <p>There is no analytics, no tracking, and no advertising of any kind.</p>
+
+  <h3>Where it is kept</h3>
+  <p>
+    Records are encrypted and held on a disk in Singapore, hosted by Fly.io.
+    Only a hash of each record reaches the blockchain, which runs inside the
+    same server rather than on a public network.
+  </p>
+
+  <h3>Who can read it</h3>
+  <p>
+    Other demo users, according to the access rules the project implements: a
+    clinician needs both a sufficient access score and your consent.
+  </p>
+  <p>
+    <strong>The operator can read everything.</strong> The server generates and
+    holds every patient's decryption key, so encryption protects the data at
+    rest and in transit, not from whoever runs the server. A production system
+    would give those keys to the patient. This one does not, and that
+    limitation is stated in the project's own paper.
+  </p>
+
+  <h3>Cookies</h3>
+  <p>
+    One cookie, used to keep you signed in. It cannot be read by scripts, is
+    sent only over HTTPS, and is not shared with anyone. Loading the page also
+    fetches fonts and icons from Google Fonts and Cloudflare, which means those
+    services see your IP address.
+  </p>
+
+  <h3>How long it is kept, and deletion</h3>
+  <p>
+    <strong>The entire deployment will be deleted after the project viva.</strong>
+    Until then there is no way to delete an individual record through the
+    interface, because no such feature was built. Data has also been lost
+    without warning during development when the blockchain was reset.
+  </p>
+  <p>
+    If you want something removed before then, email the address above and it
+    will be deleted manually.
+  </p>
+
+  <h3>Your rights</h3>
+  <p>
+    India's Digital Personal Data Protection Act gives you rights over personal
+    data about you. Since this demo is intended to hold no real personal data,
+    the practical answer to any such request is deletion, which you can ask for
+    at any time using the contact address above.
+  </p>
+</section>
+
 <section class="cta-band">
   <h2>Ready to secure your health records?</h2>
   <p>Open the dashboard and start managing your data on the blockchain.</p>
@@ -351,6 +444,7 @@ button.nav-cta { border: none; cursor: pointer; font-family: var(--sans); }
     <a href="/audit">Audit Trail</a>
     <a href="/database">Database</a>
     <a href="#how">How it works</a>
+      <a href="#privacy">Your data</a>
   </div>
   <div class="footer-copy">Built for academic and research purposes · AHE-DHA encryption + Ethereum smart contracts</div>
 </footer>
