@@ -97,6 +97,78 @@ def sandbox_password() -> str:
 PBKDF2_ROUNDS = 200_000
 
 
+# ---------------------------------------------------------------------------
+# Mobile numbers as a second sign-in identifier
+# ---------------------------------------------------------------------------
+# A generated login is named after the patient id, which is an internal
+# identifier a patient has no reason to remember. A mobile number is the one
+# identifier they already know, so it is accepted as an alternative name for
+# the same account.
+#
+# This is an identifier, not a second factor. Authentication is still the
+# account password checked in verify_credentials, so the trust boundary the
+# rest of the framework depends on is unchanged: resolving a number only
+# decides *which* account the password is checked against. No message is sent
+# to the number and possession of it is never proved.
+
+#: Shortest and longest run of digits accepted. The upper bound is E.164's.
+MOBILE_MIN_DIGITS = 8
+MOBILE_MAX_DIGITS = 15
+
+#: Punctuation people type into a phone field, and that carries no meaning.
+MOBILE_SEPARATORS = frozenset(" -().")
+
+
+def normalise_mobile(raw):
+    """Canonical form of a mobile number, or None when it is unusable.
+
+    Separators are dropped so that "+91 98765-43210" and "+919876543210" are
+    one number. A leading "+" is kept, because it is the difference between a
+    national and an international number and dropping it would merge two
+    numbers that are not the same.
+
+    The consequence, stated plainly because it is a real limitation: a patient
+    registered as "+919876543210" cannot sign in as "9876543210". Inferring a
+    country code would mean guessing, and guessing wrong here maps one
+    patient's number onto another patient's account.
+    """
+    if not isinstance(raw, str):
+        return None
+
+    stripped = raw.strip()
+    if not stripped:
+        return None
+
+    international = stripped.startswith("+")
+    body = stripped[1:] if international else stripped
+
+    # Anything that is neither a digit nor known punctuation means this is not
+    # a phone number, and it must not be silently reduced to one.
+    if any(not ch.isdigit() and ch not in MOBILE_SEPARATORS for ch in body):
+        return None
+
+    digits = "".join(ch for ch in body if ch.isdigit())
+    if not MOBILE_MIN_DIGITS <= len(digits) <= MOBILE_MAX_DIGITS:
+        return None
+
+    return ("+" if international else "") + digits
+
+
+def account_for_mobile(mobile):
+    """The username of the account holding this number, or None.
+
+    Only generated patient accounts carry a number. The fixed sandbox logins
+    are a published demo table and are deliberately left without one.
+    """
+    canonical = normalise_mobile(mobile)
+    if canonical is None:
+        return None
+    for username, record in load_patient_accounts().items():
+        if record.get("mobile") == canonical:
+            return username
+    return None
+
+
 def patient_accounts_path():
     """Where generated patient logins are kept."""
     return config.instance_dir() / "patient_accounts.json"
@@ -145,21 +217,47 @@ def patient_account_for(patient_id: str):
     return None
 
 
-def create_patient_account(patient_id: str, regulation: str = "HIPAA"):
+def create_patient_account(patient_id: str, regulation: str = "HIPAA",
+                           mobile=None):
     """Mint a login for a newly registered patient.
 
-    Returns {"username", "password", "created"}. The password is returned in
-    clear exactly once, for the registrar to hand over, and only its hash is
-    stored. When the patient already has an account, created is False and no
-    password is returned, since the stored one cannot be recovered.
+    Returns {"username", "password", "mobile", "created"}. The password is
+    returned in clear exactly once, for the registrar to hand over, and only
+    its hash is stored. When the patient already has an account, created is
+    False and no password is returned, since the stored one cannot be
+    recovered.
 
     The username is the patient id itself. It is already validated as a safe
     identifier by limits.validate_patient_id, and a predictable username means
     the patient does not have to be told two separate things.
+
+    mobile is optional. When given it is stored in canonical form and becomes
+    a second name for this account, so the patient can sign in with the
+    identifier they already know instead of the internal patient id.
+
+    Raises ValueError when mobile is not a usable number, or when it already
+    belongs to a different account. Both are refusals rather than silent
+    drops: a number quietly discarded would leave the registrar telling the
+    patient about a sign-in that does not work, and a number quietly reused
+    would point two patients at one account.
     """
+    canonical = None
+    if mobile is not None and str(mobile).strip():
+        canonical = normalise_mobile(mobile)
+        if canonical is None:
+            raise ValueError("that mobile number is not usable")
+        owner = account_for_mobile(canonical)
+        if owner is not None and owner != patient_id:
+            raise ValueError("that mobile number is already in use")
+
     existing = patient_account_for(patient_id)
     if existing is not None:
-        return {"username": existing, "password": None, "created": False}
+        return {
+            "username": existing,
+            "password": None,
+            "mobile": None,
+            "created": False,
+        }
 
     salt = secrets.token_hex(16)
     # token_urlsafe(9) gives 12 characters: long enough to resist guessing,
@@ -174,9 +272,16 @@ def create_patient_account(patient_id: str, regulation: str = "HIPAA"):
         "salt": salt,
         "password_hash": _hash_password(password, salt),
     }
+    if canonical is not None:
+        accounts[patient_id]["mobile"] = canonical
     save_patient_accounts(accounts)
 
-    return {"username": patient_id, "password": password, "created": True}
+    return {
+        "username": patient_id,
+        "password": password,
+        "mobile": canonical,
+        "created": True,
+    }
 
 
 def set_patient_password(username: str, new_password: str) -> bool:
@@ -250,9 +355,15 @@ def home_path(role: str) -> str:
 def verify_credentials(username, password):
     """Check a sandbox login.
 
-    Returns the identity mapping on success, None on failure. Both the
-    unknown-user and wrong-password paths return None so the caller cannot
-    tell which one failed.
+    username is either an account name, a patient id, or the mobile number a
+    patient gave at registration. All three resolve to one account, and the
+    password is what authenticates in every case; a number is an identifier
+    only. The identity returned always carries the account username, so
+    nothing downstream has to know which form was typed.
+
+    Returns the identity mapping on success, None on failure. The unknown
+    user, unknown number and wrong password paths all return None so the
+    caller cannot tell which one failed.
     """
     if not isinstance(username, str) or not isinstance(password, str):
         return None
@@ -273,7 +384,17 @@ def verify_credentials(username, password):
 
     # Generated patient accounts carry their own hashed password rather than
     # the shared sandbox one.
-    record = load_patient_accounts().get(name)
+    accounts = load_patient_accounts()
+    record = accounts.get(name)
+
+    if record is None:
+        # Not an account name, so try it as a mobile number. Resolution only
+        # selects the account; the password below still has to match.
+        owner = account_for_mobile(username)
+        if owner is not None:
+            name = owner
+            record = accounts.get(owner)
+
     if record is None:
         return None
     expected = record.get("password_hash", "")
@@ -478,6 +599,71 @@ if __name__ == "__main__":
         other = requester_for(good, "patient_001")
         _check("generated account owns its record", own["is_owner"] is True)
         _check("and not anyone else's", other["is_owner"] is False)
+
+        # --- mobile number as a second identifier -----------------------
+        _check("separators are dropped",
+               normalise_mobile("+91 98765-43210") == "+919876543210")
+        _check("a national number keeps no plus",
+               normalise_mobile("9876543210") == "9876543210")
+        _check("the plus is significant",
+               normalise_mobile("+919876543210")
+               != normalise_mobile("919876543210"))
+        _check("letters are refused", normalise_mobile("call-me") is None)
+        _check("too short is refused", normalise_mobile("12345") is None)
+        _check("too long is refused", normalise_mobile("1" * 16) is None)
+        _check("blank is refused", normalise_mobile("   ") is None)
+        _check("non-string is refused", normalise_mobile(None) is None)
+
+        with_mobile = create_patient_account(
+            "patient_043", mobile="+91 98765-43210"
+        )
+        _check("account with a mobile is created",
+               with_mobile["created"] is True)
+        _check("the stored number is canonical",
+               with_mobile["mobile"] == "+919876543210")
+
+        by_mobile = verify_credentials(
+            "+91 98765 43210", with_mobile["password"]
+        )
+        _check("a patient can sign in by mobile", by_mobile is not None)
+        _check("signing in by mobile yields the account username",
+               by_mobile["username"] == "patient_043")
+        _check("and the same ownership",
+               requester_for(by_mobile, "patient_043")["is_owner"] is True)
+
+        _check("the patient id still works",
+               verify_credentials("patient_043", with_mobile["password"])
+               is not None)
+        _check("a mobile is not a password bypass",
+               verify_credentials("+919876543210", "wrong") is None)
+        _check("an unknown number is refused",
+               verify_credentials("+919999999999",
+                                  with_mobile["password"]) is None)
+
+        _check("account_for_mobile finds the owner",
+               account_for_mobile("098765 43210") is None
+               and account_for_mobile("+919876543210") == "patient_043")
+
+        duplicate = None
+        try:
+            create_patient_account("patient_044", mobile="+919876543210")
+        except ValueError as exc:
+            duplicate = str(exc)
+        _check("a number cannot be shared by two patients",
+               duplicate is not None)
+
+        rejected = None
+        try:
+            create_patient_account("patient_045", mobile="not-a-number")
+        except ValueError as exc:
+            rejected = str(exc)
+        _check("an unusable number is refused, not dropped",
+               rejected is not None)
+        _check("the refused account was not created",
+               "patient_045" not in load_patient_accounts())
+
+        _check("a patient without a mobile still signs in",
+               verify_credentials("patient_042", made["password"]) is not None)
     finally:
         if saved_dir is None:
             os.environ.pop("BLOCKMEDCHAIN_DATA_DIR", None)

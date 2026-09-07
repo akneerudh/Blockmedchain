@@ -1313,6 +1313,14 @@ select.input {
     color: var(--text-2);
 }
 
+/* Secondary text inside a field label, for marking a field optional without
+   giving it the weight of the label itself. */
+.label-hint {
+    font-weight: 400;
+    font-size: 11.5px;
+    color: var(--text-2);
+}
+
 .cred-note {
     margin: 10px 0;
     font-size: 12px;

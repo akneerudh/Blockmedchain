@@ -1,13 +1,18 @@
 {
   "name": "blockmedchain",
   "version": "1.0.0",
-  "description": "",
+  "description": "Blockchain framework for secure distributed EHR management, using Adaptive Hybrid Encryption with Dynamic Hash Anchoring",
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],
-  "author": "",
+  "author": "D. Sharan Tej <Sharantej77@gmail.com>",
+  "contributors": [
+    "D. Sharan Tej <Sharantej77@gmail.com>",
+    "Anirudh Kottakota <kkanirudh05@gmail.com>",
+    "S. Shreyas <shreyass093@gmail.com>"
+  ],
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {

@@ -48,10 +48,12 @@ from auth import (
     SANDBOX_ACCOUNTS,
     STAFF_ROLES,
     UPLOADER_ROLES,
+    account_for_mobile,
     create_patient_account,
     current_identity,
     home_path,
     login_required,
+    normalise_mobile,
     policy_kwargs,
     requester_for,
     roles_required,
@@ -633,6 +635,10 @@ def login():
     Body JSON:
         { "username": "alice", "password": "sandbox" }
 
+    username accepts an account name, a patient id, or the mobile number a
+    patient gave at registration. All three name one account and the password
+    is what authenticates in every case. See auth.verify_credentials.
+
     On success the identity is stored in a signed session cookie. Every
     access decision downstream reads role and ownership from that cookie,
     never from the request, which is what stops a caller asserting its own
@@ -690,8 +696,13 @@ def register_patient():
         {
             "patient_id": "patient_001",
             "metadata": { ... optional demographic fields ... },
+            "mobile": "+91 98765 43210",  // optional second sign-in name
             "account_index": 0          // optional; omit to auto-assign
         }
+
+    mobile is optional. When given it is stored on the patient's login so they
+    can sign in with it instead of the patient id. It is an identifier, not a
+    second factor: nothing is sent to the number and possession is not proved.
 
     account_index is optional and normally should be omitted. The registry
     binds one patient per wallet, so a fixed index can only ever register one
@@ -705,6 +716,7 @@ def register_patient():
     patient_id = data.get("patient_id")
     metadata = data.get("metadata", {})
     account_index = data.get("account_index")
+    mobile = data.get("mobile")
 
     if not patient_id:
         return jsonify({"error": "patient_id is required"}), 400
@@ -713,6 +725,32 @@ def register_patient():
         patient_id = limits.validate_patient_id(patient_id)
     except limits.QuotaError as exc:
         return jsonify({"error": exc.message}), 400
+
+    # The number is checked here, before any key is generated or any
+    # transaction is sent. A bad number found after registerPatient has been
+    # mined would mean either spending gas on a refusal or keeping a patient
+    # whose login does not match what the registrar was told.
+    if mobile is not None and str(mobile).strip():
+        canonical = normalise_mobile(mobile)
+        if canonical is None:
+            return jsonify({
+                "error": "that mobile number is not usable",
+                "detail": (
+                    "digits, with optional spaces, dashes, dots or brackets, "
+                    "and an optional leading + for an international number"
+                ),
+            }), 400
+        owner = account_for_mobile(canonical)
+        if owner is not None and owner != patient_id:
+            # The owning patient id is not disclosed. Telling an unauthorised
+            # caller which patient holds a number would turn registration into
+            # a lookup service over the patient roster.
+            return jsonify({
+                "error": "that mobile number is already in use",
+            }), 409
+        mobile = canonical
+    else:
+        mobile = None
 
     require_contracts()
 
@@ -764,7 +802,11 @@ def register_patient():
     #
     # The password is returned exactly once, in clear, for the registrar to
     # hand over. Only its hash is stored, so it cannot be recovered later.
-    account = create_patient_account(patient_id)
+    #
+    # The mobile number, when given, becomes a second name for this account so
+    # the patient can sign in with an identifier they already know. It was
+    # validated above, so create_patient_account cannot raise here.
+    account = create_patient_account(patient_id, mobile=mobile)
 
     return jsonify({
         "status": "registered",
@@ -776,6 +818,7 @@ def register_patient():
         "login": {
             "username": account["username"],
             "password": account["password"],
+            "mobile": account["mobile"],
             "created": account["created"],
             "detail": (
                 "give these to the patient, the password is shown only once"

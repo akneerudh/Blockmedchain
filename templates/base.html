@@ -130,11 +130,13 @@
                 <label class="field-label" for="signInUser">Account</label>
                 <!-- A text input, not a select. Patients registered through
                      the system get a generated login named after their
-                     patient id, which is not in the demo list. The datalist
-                     keeps the demo accounts one click away without excluding
-                     everyone else. -->
+                     patient id, which is not in the demo list, and may also
+                     sign in with the mobile number taken at registration. The
+                     datalist keeps the demo accounts one click away without
+                     excluding everyone else. -->
                 <input id="signInUser" class="input" list="signInAccounts"
-                       autocomplete="username" placeholder="username or patient id">
+                       autocomplete="username"
+                       placeholder="username, patient id or mobile number">
                 <datalist id="signInAccounts"></datalist>
 
                 <label class="field-label" for="signInPass">Password</label>

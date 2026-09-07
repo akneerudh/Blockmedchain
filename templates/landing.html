@@ -176,7 +176,7 @@ button.nav-cta { border: none; cursor: pointer; font-family: var(--sans); }
   <div class="nav-links">
     <a class="nav-link" href="#features">Features</a>
     <a class="nav-link" href="#how">How it works</a>
-      <a class="nav-link" href="#privacy">Your data</a>
+      <a class="nav-link" href="#privacy">Privacy</a>
     <button class="nav-cta" id="landingCta" type="button" onclick="openSignIn()">Sign in</button>
   </div>
 </nav>
@@ -347,31 +347,47 @@ button.nav-cta { border: none; cursor: pointer; font-family: var(--sans); }
 <!-- CTA BAND -->
 
 <section class="privacy" id="privacy">
-  <h2>About this demo and your data</h2>
+  <h2>Privacy Policy</h2>
   <p class="lede">
-    This is a final-year research project, not a product and not a medical
-    service. It is written plainly because a standard privacy policy would
-    imply protections this system does not have.
+    Last updated 7 September 2026. This is a final-year research project, not a
+    product and not a medical service. The policy is written plainly, and it
+    states the protections this system does not have as well as the ones it
+    does.
   </p>
 
   <div class="warn">
     <p><strong>Do not enter real patient information, or anything about a real
     person.</strong> The dataset behind this project is synthetic. Anything you
     type into the record form is stored on the server and can be read by the
-    operator.</p>
+    three students who run it, named below.</p>
   </div>
 
   <h3>Who runs this</h3>
   <p>
-    Anirudh Kottakota, as an individual student project. Not operated by, and
-    not the responsibility of, any hospital or institution. Contact:
-    <a href="mailto:kkanirudh05@gmail.com">kkanirudh05@gmail.com</a>.
+    A student project by three of us, in the Department of Information Science
+    and Engineering, Cambridge Institute of Technology, Bengaluru, under the
+    guidance of Prof. M. Shivakumar. Not operated by, and not the
+    responsibility of, the institute or any hospital.
+  </p>
+  <ul>
+    <li><strong>D. Sharan Tej</strong> &mdash;
+      <a href="mailto:Sharantej77@gmail.com">Sharantej77@gmail.com</a></li>
+    <li><strong>Anirudh Kottakota</strong> &mdash;
+      <a href="mailto:kkanirudh05@gmail.com">kkanirudh05@gmail.com</a></li>
+    <li><strong>S. Shreyas</strong> &mdash;
+      <a href="mailto:shreyass093@gmail.com">shreyass093@gmail.com</a></li>
+  </ul>
+  <p>
+    Any of the three addresses above reaches us, including for deletion.
   </p>
 
   <h3>What is collected</h3>
   <ul>
     <li>Whatever you type into the record form, including any clinical fields</li>
     <li>The username and password you sign in with</li>
+    <li>A mobile number, only if one is given when a patient is registered.
+    It is stored so that patient can sign in with it. No message is ever sent
+    to it, and it is not shared with anyone</li>
     <li>Consent decisions, recorded on a blockchain running inside the server</li>
   </ul>
   <p>There is no analytics, no tracking, and no advertising of any kind.</p>
@@ -389,11 +405,13 @@ button.nav-cta { border: none; cursor: pointer; font-family: var(--sans); }
     clinician needs both a sufficient access score and your consent.
   </p>
   <p>
-    <strong>The operator can read everything.</strong> The server generates and
-    holds every patient's decryption key, so encryption protects the data at
-    rest and in transit, not from whoever runs the server. A production system
-    would give those keys to the patient. This one does not, and that
-    limitation is stated in the project's own paper.
+    <strong>The three of us who run this can read everything:
+    D. Sharan Tej, Anirudh Kottakota and S. Shreyas.</strong> This is a group
+    project, so it is three people and not one. The server generates and holds
+    every patient's decryption key, so encryption protects the data at rest and
+    in transit, not from whoever runs the server. A production system would
+    give those keys to the patient. This one does not, and that limitation is
+    stated in the project's own paper.
   </p>
 
   <h3>Cookies</h3>
@@ -412,8 +430,8 @@ button.nav-cta { border: none; cursor: pointer; font-family: var(--sans); }
     without warning during development when the blockchain was reset.
   </p>
   <p>
-    If you want something removed before then, email the address above and it
-    will be deleted manually.
+    If you want something removed before then, email any of the addresses
+    above and it will be deleted manually.
   </p>
 
   <h3>Your rights</h3>
@@ -421,7 +439,7 @@ button.nav-cta { border: none; cursor: pointer; font-family: var(--sans); }
     India's Digital Personal Data Protection Act gives you rights over personal
     data about you. Since this demo is intended to hold no real personal data,
     the practical answer to any such request is deletion, which you can ask for
-    at any time using the contact address above.
+    at any time using any of the contact addresses above.
   </p>
 </section>
 
@@ -444,9 +462,9 @@ button.nav-cta { border: none; cursor: pointer; font-family: var(--sans); }
     <a href="/audit">Audit Trail</a>
     <a href="/database">Database</a>
     <a href="#how">How it works</a>
-      <a href="#privacy">Your data</a>
+      <a href="#privacy">Privacy</a>
   </div>
-  <div class="footer-copy">Built for academic and research purposes · AHE-DHA encryption + Ethereum smart contracts</div>
+  <div class="footer-copy">D. Sharan Tej &middot; Anirudh Kottakota &middot; S. Shreyas &middot; Cambridge Institute of Technology<br>Built for academic and research purposes · AHE-DHA encryption + Ethereum smart contracts</div>
 </footer>
 
 <script>
@@ -623,7 +641,7 @@ window.addEventListener('resize', ()=>{ if(animRaf) cancelAnimationFrame(animRaf
       you can see: a patient controls consent, a clinician reads records.
     </p>
     <label for="signInUser">Account</label>
-    <input id="signInUser" list="signInAccounts" autocomplete="username" placeholder="username or patient id">
+    <input id="signInUser" list="signInAccounts" autocomplete="username" placeholder="username, patient id or mobile number">
     <datalist id="signInAccounts"></datalist>
     <label for="signInPass">Password</label>
     <input id="signInPass" type="password" autocomplete="current-password" placeholder="password">

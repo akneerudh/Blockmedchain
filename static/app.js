@@ -298,6 +298,9 @@ async function registerPatient() {
     const name = document.getElementById("regName").value.trim();
     const age = document.getElementById("regAge").value;
     const gender = document.getElementById("regGender").value;
+    // Optional. The server normalises and validates it, and refuses a number
+    // that already belongs to another patient, so nothing is checked here.
+    const mobile = document.getElementById("regMobile").value.trim();
 
     if (!patientId) {
         toast("error", "Validation Error", "Patient ID is required.");
@@ -314,6 +317,7 @@ async function registerPatient() {
             body: JSON.stringify({
                 patient_id: patientId,
                 metadata: { name, age: parseInt(age) || 0, gender },
+                mobile,
             }),
         });
         const data = await res.json();
@@ -716,8 +720,14 @@ function showPatientCredentials(login) {
           <span class="mono-inline">${escapeHtml(login.username)}</span></div>
         <div class="cred-row"><span>Password</span>
           <span class="mono-inline">${escapeHtml(login.password)}</span></div>
+        ${login.mobile ? `
+        <div class="cred-row"><span>Mobile</span>
+          <span class="mono-inline">${escapeHtml(login.mobile)}</span></div>` : ""}
         <div class="cred-note">Shown once. It is stored hashed and cannot be
-          recovered. The patient needs it to grant or revoke access.</div>
+          recovered. The patient needs it to grant or revoke access.${
+            login.mobile
+              ? " They can sign in with the mobile number instead of the username."
+              : ""}</div>
         <button class="btn btn-outline btn-sm" onclick="this.parentElement.hidden = true">Dismiss</button>`;
     panel.hidden = false;
 }

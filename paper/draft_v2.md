@@ -11,6 +11,7 @@ D. Sharan Tej, Anirudh Kottakota, S. Shreyas
 Department of Information Science and Engineering
 Cambridge Institute of Technology, Bengaluru, India
 1CD23IS150, 1CD23IS012, 1CD23IS132
+Sharantej77@gmail.com, kkanirudh05@gmail.com, shreyass093@gmail.com
 Under the guidance of Prof. M. Shivakumar
 
 ---
