@@ -90,6 +90,34 @@ def validate_patient_id(patient_id):
     return candidate
 
 
+#: Record identifiers are generated as uuid4().hex, so they are always 32 hex
+#: characters. Anything else did not come from this system.
+RECORD_ID_PATTERN = re.compile(r"^[0-9a-fA-F]{32}$")
+
+
+def validate_record_id(record_id):
+    """Return the record id, or raise QuotaError if it is unusable.
+
+    record_id is concatenated into a filesystem path:
+
+        storage_root / patient_id / f"{record_id}.json"
+
+    and was never checked. Traversal is currently blocked by Flask's default
+    route converter refusing slashes, which is protection by accident rather
+    than by design: changing that converter to <path:record_id>, or reaching
+    this code from anywhere other than a route, would open it.
+
+    Matching the generator's own format is stricter than escaping and needs no
+    reasoning about encodings.
+    """
+    if not isinstance(record_id, str):
+        raise QuotaError("record_id must be a string")
+    candidate = record_id.strip()
+    if not RECORD_ID_PATTERN.match(candidate):
+        raise QuotaError("record_id must be 32 hexadecimal characters")
+    return candidate
+
+
 def check_new_patient(existing_count):
     """Refuse a new patient once the hosted corpus is full."""
     if not config.is_hosted():
@@ -187,6 +215,20 @@ if __name__ == "__main__":
     _check("leading hyphen refused", _raises(validate_patient_id, "-abc"))
     _check("non-string refused", _raises(validate_patient_id, None))
     _check("null byte refused", _raises(validate_patient_id, "a\x00b"))
+
+    # --- record identifiers ---
+    _check("generated record id accepted",
+           validate_record_id("08d71ded7aed4156a7b2e5247733c8cb")
+           == "08d71ded7aed4156a7b2e5247733c8cb")
+    _check("traversal refused", _raises(validate_record_id, "../../etc/passwd"))
+    _check("encoded traversal refused",
+           _raises(validate_record_id, "..%2f..%2fsecret"))
+    _check("separator refused", _raises(validate_record_id, "a/b"))
+    _check("wrong length refused", _raises(validate_record_id, "abc123"))
+    _check("non-hex refused", _raises(validate_record_id, "z" * 32))
+    _check("non-string refused", _raises(validate_record_id, None))
+    _check("null byte refused",
+           _raises(validate_record_id, "a" * 31 + chr(0)))
 
     # --- quotas are inert locally ---
     os.environ.pop("BLOCKMEDCHAIN_HOSTED", None)

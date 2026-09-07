@@ -421,11 +421,20 @@ async function retrieveRecord() {
             ? '<span class="badge badge-green">Integrity Verified</span>'
             : '<span class="badge badge-red">Integrity Failed</span>';
 
-        // Render record
+        // Render record.
+        //
+        // Both the key and the value are attacker controlled: a record is
+        // whatever JSON was posted to /upload. Interpolating them raw into
+        // innerHTML was stored XSS. A record carrying
+        //     "Medication": "<img src=x onerror=...>"
+        // executed in the session of every clinician who later opened it,
+        // which meant it could read and exfiltrate anything that clinician
+        // was allowed to read. HttpOnly on the session cookie does not help,
+        // because the script runs as the victim and can just call the API.
         const display = document.getElementById("recordDisplay");
         let html = '<table class="record-table">';
         for (const [key, value] of Object.entries(data.record)) {
-            html += `<tr><td>${key}</td><td>${value}</td></tr>`;
+            html += `<tr><td>${escapeHtml(key)}</td><td>${escapeHtml(value)}</td></tr>`;
         }
         html += "</table>";
         display.innerHTML = html;
@@ -695,7 +704,7 @@ function showPatientCredentials(login) {
         panel.innerHTML = `
             <div class="cred-title">Login already existed</div>
             <div class="cred-note">This patient signs in as
-              <span class="mono-inline">${login.username}</span>.
+              <span class="mono-inline">${escapeHtml(login.username)}</span>.
               Their password cannot be shown again.</div>`;
         panel.hidden = false;
         return;
@@ -704,9 +713,9 @@ function showPatientCredentials(login) {
     panel.innerHTML = `
         <div class="cred-title">Give these to the patient</div>
         <div class="cred-row"><span>Username</span>
-          <span class="mono-inline">${login.username}</span></div>
+          <span class="mono-inline">${escapeHtml(login.username)}</span></div>
         <div class="cred-row"><span>Password</span>
-          <span class="mono-inline">${login.password}</span></div>
+          <span class="mono-inline">${escapeHtml(login.password)}</span></div>
         <div class="cred-note">Shown once. It is stored hashed and cannot be
           recovered. The patient needs it to grant or revoke access.</div>
         <button class="btn btn-outline btn-sm" onclick="this.parentElement.hidden = true">Dismiss</button>`;
@@ -770,8 +779,8 @@ async function loadMyProfile() {
         ];
         grid.innerHTML = rows.map(([k, v]) => `
             <div class="profile-row">
-                <span class="profile-key">${k}</span>
-                <span class="profile-val">${v === null || v === undefined ? "&mdash;" : v}</span>
+                <span class="profile-key">${escapeHtml(k)}</span>
+                <span class="profile-val">${v === null || v === undefined ? "&mdash;" : escapeHtml(v)}</span>
             </div>`).join("");
 
         // A patient can only ever consent for themselves, so fill the field
@@ -792,9 +801,9 @@ async function loadMyProfile() {
             recs.innerHTML = me.records.length
                 ? me.records.map((r) => `
                     <div class="profile-record">
-                        <span class="mono-inline">${r.record_id.slice(0, 12)}</span>
-                        <span class="badge badge-${r.tier === 3 ? "red" : r.tier === 2 ? "amber" : "green"}">${r.tier_name}</span>
-                        <span class="profile-meta">score ${r.sensitivity_score} &middot; ${r.cipher} ${r.key_bits}-bit</span>
+                        <span class="mono-inline">${escapeHtml(r.record_id).slice(0, 12)}</span>
+                        <span class="badge badge-${r.tier === 3 ? "red" : r.tier === 2 ? "amber" : "green"}">${escapeHtml(r.tier_name)}</span>
+                        <span class="profile-meta">score ${escapeHtml(r.sensitivity_score)} &middot; ${escapeHtml(r.cipher)} ${escapeHtml(r.key_bits)}-bit</span>
                     </div>`).join("")
                 : '<div class="profile-empty">No records yet.</div>';
         }
@@ -804,8 +813,8 @@ async function loadMyProfile() {
             provs.innerHTML = me.granted_providers.length
                 ? me.granted_providers.map((p) => `
                     <div class="profile-record">
-                        <span>${p.username || "unknown provider"}</span>
-                        <span class="mono-inline">${p.address.slice(0, 12)}...</span>
+                        <span>${escapeHtml(p.username || "unknown provider")}</span>
+                        <span class="mono-inline">${escapeHtml(p.address).slice(0, 12)}...</span>
                     </div>`).join("")
                 : '<div class="profile-empty">You have not granted anyone access.</div>';
         }
@@ -865,11 +874,13 @@ function toast(type, title, message) {
 
     const el = document.createElement("div");
     el.className = `toast toast-${type}`;
+    // Titles are ours, but messages routinely carry server text and error
+    // strings, so they are escaped rather than trusted.
     el.innerHTML = `
         ${icons[type] || icons.info}
         <div class="toast-body">
-            <div class="toast-title">${title}</div>
-            <div class="toast-message">${message}</div>
+            <div class="toast-title">${escapeHtml(title)}</div>
+            <div class="toast-message">${escapeHtml(message)}</div>
         </div>
     `;
 
