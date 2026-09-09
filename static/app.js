@@ -15,12 +15,6 @@ let identity = null;
 
 // ---- Init ----
 document.addEventListener("DOMContentLoaded", async () => {
-    // Wiring the controls comes first, before anything that awaits the
-    // network. Behind the awaits, a slow or failed /whoami or /api/status
-    // left the sign-in dialog's own buttons dead, which is exactly when a
-    // visitor is most likely to be trying to use them.
-    wirePasswordToggle();
-
     await refreshSession();
     await checkConnection();
 
@@ -38,35 +32,44 @@ document.addEventListener("DOMContentLoaded", async () => {
 });
 
 /**
- * Wire the show-password control in the sign-in dialog.
+ * The show-password control in the sign-in dialog.
  *
  * A generated patient password is twelve random characters, and a mobile
  * number is a second identifier rather than an easier secret, so the password
  * is still the hard part to type. Being able to see it is what stops a
  * mistyped character reading as a rejected account.
  *
- * Bound here rather than with an inline onclick, so the button does not add
- * to the inline handlers that currently force 'unsafe-inline' in the CSP.
+ * Delegated from the document, and registered as the file runs rather than on
+ * DOMContentLoaded. A listener bound to the element itself only works if the
+ * element exists at the moment the wiring runs and the wiring runs at all:
+ * behind the page's startup awaits it did not, and if this file is ever loaded
+ * async, after DOMContentLoaded has already fired, it would not either. Both
+ * failures look identical from the outside, a button that renders and does
+ * nothing, so the timing is designed out rather than ordered around.
+ *
+ * Delegated rather than inline, so it does not add to the onclick handlers
+ * that currently force 'unsafe-inline' in the CSP.
  */
-function wirePasswordToggle() {
-    const toggle = document.getElementById("signInPassToggle");
-    const field = document.getElementById("signInPass");
-    if (!toggle || !field) return;
+document.addEventListener("click", (event) => {
+    const toggle = event.target.closest
+        ? event.target.closest("#signInPassToggle")
+        : null;
+    if (!toggle) return;
 
-    toggle.addEventListener("click", () => {
-        const shown = field.type === "text";
-        field.type = shown ? "password" : "text";
-        toggle.textContent = shown ? "Show" : "Hide";
-        toggle.setAttribute("aria-pressed", String(!shown));
-        toggle.setAttribute(
-            "aria-label", shown ? "Show password" : "Hide password"
-        );
-        // Typing should continue where it left off, not at the start.
-        field.focus();
-        const end = field.value.length;
-        field.setSelectionRange(end, end);
-    });
-}
+    const field = document.getElementById("signInPass");
+    if (!field) return;
+
+    const shown = field.type === "text";
+    field.type = shown ? "password" : "text";
+    toggle.textContent = shown ? "Show" : "Hide";
+    toggle.setAttribute("aria-pressed", String(!shown));
+    toggle.setAttribute("aria-label", shown ? "Show password" : "Hide password");
+
+    // Typing should continue where it left off, not at the start.
+    field.focus();
+    const end = field.value.length;
+    field.setSelectionRange(end, end);
+});
 
 // ============================================================
 // Session

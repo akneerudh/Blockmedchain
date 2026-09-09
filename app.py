@@ -205,6 +205,27 @@ def security_headers(response):
     return response
 
 
+def asset(filename: str) -> str:
+    """A /static URL carrying the file's modification time.
+
+    Markup and script are versioned separately by the browser, so a page can
+    end up with fresh HTML and a cached script. That combination is worse than
+    either being stale on its own: a control renders, and does nothing when
+    clicked, with no error to explain it. It is exactly how the sign-in
+    dialog's show-password button came to exist on a page whose app.js had
+    never heard of it.
+
+    Stamping the mtime into the URL means new markup asks for a new URL, so
+    the two can no longer disagree. Falling back to no stamp keeps a missing
+    file from taking the page down with it.
+    """
+    path = app.static_folder and Path(app.static_folder) / filename
+    try:
+        return f"/static/{filename}?v={int(path.stat().st_mtime)}"
+    except (OSError, TypeError):
+        return f"/static/{filename}"
+
+
 @app.context_processor
 def inject_deployment_context():
     """Expose deployment scope and the signed-in identity to every template.
@@ -219,6 +240,7 @@ def inject_deployment_context():
     """
     return {
         "hosted": HOSTED,
+        "asset": asset,
         "identity": current_identity(),
         "registrar_roles": REGISTRAR_ROLES,
         "database_roles": DATABASE_ROLES,
