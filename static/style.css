@@ -1111,7 +1111,7 @@ select.input {
     display: flex;
     flex-direction: column;
     gap: 12px;
-    width: min(560px, calc(100% - 32px));
+    width: min(560px, calc(100vw - 40px));
     z-index: 1100;
     /* The host must not swallow clicks on the page behind it. Each card
        turns them back on for itself. */
@@ -1275,7 +1275,7 @@ select.input {
     .form-row, .form-row-3 { flex-direction: column; gap: 0; }
     .toast { min-width: 280px; max-width: calc(100vw - 32px); }
     .toast-container { right: 16px; left: 16px; bottom: 16px; }
-    .toast-centre { width: calc(100% - 24px); }
+    .toast-centre { width: calc(100vw - 32px); }
     .toast-centred { padding: 20px 40px 20px 18px; }
     .toast-centred .toast-title { font-size: 17px; }
 }

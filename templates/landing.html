@@ -179,7 +179,7 @@ button.nav-cta { border: none; cursor: pointer; font-family: var(--sans); }
 .toast-centre {
   position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%);
   display: flex; flex-direction: column; gap: 12px;
-  width: min(560px, calc(100% - 32px)); z-index: 1100; pointer-events: none;
+  width: min(560px, calc(100vw - 40px)); z-index: 1100; pointer-events: none;
 }
 .toast-centred {
   position: relative; width: 100%; max-width: none;
@@ -203,7 +203,7 @@ button.nav-cta { border: none; cursor: pointer; font-family: var(--sans); }
 }
 .toast-dismiss:hover { background: var(--cream); color: var(--ink); }
 @media (max-width:860px) {
-  .toast-centre { width: calc(100% - 24px); }
+  .toast-centre { width: calc(100vw - 32px); }
   .toast-centred { padding: 20px 40px 20px 18px; }
   .toast-centred .toast-title { font-size: 17px; }
 }
