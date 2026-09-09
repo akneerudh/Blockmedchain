@@ -925,6 +925,14 @@ const ERROR_TOAST_MS = 9000;
  * Built here rather than in the templates so both the dashboards and the
  * landing page get it from one place; they have separate markup but share
  * this file.
+ *
+ * The host moves into an open modal dialog when there is one. A dialog shown
+ * with showModal() is painted in the browser's top layer, which sits above
+ * every z-index on the page, so an error appended to the body renders behind
+ * it. That hid the single most common error in the app, a failed sign-in,
+ * behind the dialog that raised it. A descendant of the dialog is in the top
+ * layer too, and position: fixed still centres it on the viewport rather than
+ * on the dialog.
  */
 function errorToastHost() {
     let host = document.getElementById("toastCentre");
@@ -932,7 +940,11 @@ function errorToastHost() {
         host = document.createElement("div");
         host.id = "toastCentre";
         host.className = "toast-centre";
-        document.body.appendChild(host);
+    }
+
+    const parent = document.querySelector("dialog[open]") || document.body;
+    if (host.parentElement !== parent) {
+        parent.appendChild(host);
     }
     return host;
 }
