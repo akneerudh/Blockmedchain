@@ -348,6 +348,21 @@ address, and the warning is meant literally.
 
 ---
 
+## Team
+
+Department of Information Science and Engineering, Cambridge Institute of
+Technology, Bengaluru.
+
+| Contributor | USN | Contact |
+|---|---|---|
+| D. Sharan Tej | 1CD23IS150 | Sharantej77@gmail.com |
+| Anirudh Kottakota | 1CD23IS012 | kkanirudh05@gmail.com |
+| S. Shreyas | 1CD23IS132 | shreyass093@gmail.com |
+
+Under the guidance of Prof. M. Shivakumar.
+
+---
+
 ## License
 
 This project was built for academic and research purposes.
