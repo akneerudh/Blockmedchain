@@ -140,9 +140,19 @@
                 <datalist id="signInAccounts"></datalist>
 
                 <label class="field-label" for="signInPass">Password</label>
-                <input id="signInPass" class="input" type="password"
-                       autocomplete="current-password"
-                       placeholder="demo accounts use: sandbox">
+                <!-- A generated patient password is twelve random characters,
+                     so a mistyped one is easy and reads as a rejected account.
+                     The toggle is wired in app.js rather than with an inline
+                     onclick, to avoid adding to the handlers that force
+                     'unsafe-inline' in the CSP. -->
+                <div class="password-field">
+                    <input id="signInPass" class="input" type="password"
+                           autocomplete="current-password"
+                           placeholder="demo accounts use: sandbox">
+                    <button type="button" id="signInPassToggle"
+                            class="password-toggle" aria-pressed="false"
+                            aria-label="Show password">Show</button>
+                </div>
 
                 <div class="signin-actions">
                     <button type="button" class="btn btn-outline btn-sm" onclick="closeSignIn()">Cancel</button>

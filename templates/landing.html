@@ -112,6 +112,23 @@ canvas#anim { display:block; width:100%; max-width:860px; height:420px; margin:0
 .how-step p { font-size:12px; color:var(--ink-muted); line-height:1.55; }
 
 /* CTA BAND */
+.contact { padding: 90px 48px; background: var(--cream); }
+.contact-inner { max-width: 900px; margin: 0 auto; text-align: center; }
+.contact h2 { font-family: var(--serif); font-size: clamp(28px,3.2vw,42px); font-weight: 400; margin-bottom: 12px; }
+.contact .lede { color: var(--ink-sec); font-size: 16px; line-height: 1.65; max-width: 640px; margin: 0 auto 36px; }
+.contact-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; text-align: left; }
+.contact-card { background: var(--paper); border: 1px solid rgba(0,0,0,.08); border-radius: 12px; padding: 22px; }
+.contact-card .who { font-size: 16px; font-weight: 600; margin-bottom: 2px; }
+.contact-card .usn { font-family: var(--mono); font-size: 11px; color: var(--ink-muted); margin-bottom: 12px; }
+.contact-card a { display: inline-block; font-size: 13.5px; color: var(--teal); text-decoration: none; word-break: break-all; }
+.contact-card a:hover { text-decoration: underline; }
+.contact-note { margin-top: 28px; font-size: 13.5px; color: var(--ink-sec); line-height: 1.7; }
+.contact-note strong { color: var(--ink); }
+@media (max-width:860px) {
+  .contact { padding: 56px 20px; }
+  .contact-cards { grid-template-columns: 1fr; }
+}
+
 .cta-band { background:var(--teal-deep); padding:80px 48px; text-align:center; }
 .cta-band h2 { font-family:var(--serif); font-size:clamp(28px,3.5vw,48px); color:#fff; margin-bottom:14px; font-weight:400; }
 .cta-band p { font-size:15px; color:rgba(255,255,255,.6); margin-bottom:28px; }
@@ -156,6 +173,52 @@ button.nav-cta { border: none; cursor: pointer; font-family: var(--sans); }
 .toast-title { font-weight: 600; margin-bottom: 2px; }
 .toast-message { color: var(--ink-sec); }
 
+/* Errors are centred and larger. This page carries its own styles rather than
+   loading style.css, so the rules are repeated here in its own palette. The
+   markup and the class names come from one place, app.js. */
+.toast-centre {
+  position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%);
+  display: flex; flex-direction: column; gap: 12px;
+  width: min(560px, calc(100% - 32px)); z-index: 1100; pointer-events: none;
+}
+.toast-centred {
+  position: relative; width: 100%; max-width: none;
+  display: flex; align-items: flex-start; gap: 16px;
+  padding: 24px 44px 24px 24px;
+  border-left: 5px solid var(--sienna);
+  box-shadow: 0 24px 64px rgba(0,0,0,.22);
+  pointer-events: auto; animation: toastCentreIn .32s cubic-bezier(.34,1.56,.64,1);
+}
+.toast-centred.removing { opacity: 0; transform: scale(.97); transition: opacity .3s, transform .3s; }
+@keyframes toastCentreIn { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }
+.toast-centred .toast-icon { width: 30px; height: 30px; flex-shrink: 0; margin-top: 2px; color: var(--sienna); }
+.toast-centred .toast-body { flex: 1; }
+.toast-centred .toast-title { font-size: 19px; margin-bottom: 6px; }
+.toast-centred .toast-message { font-size: 14.5px; line-height: 1.55; color: var(--ink-sec); word-break: break-word; }
+.toast-dismiss {
+  position: absolute; top: 10px; right: 12px; width: 28px; height: 28px;
+  display: flex; align-items: center; justify-content: center;
+  border: none; background: transparent; border-radius: 50%;
+  font-size: 20px; line-height: 1; color: var(--ink-muted); cursor: pointer;
+}
+.toast-dismiss:hover { background: var(--cream); color: var(--ink); }
+@media (max-width:860px) {
+  .toast-centre { width: calc(100% - 24px); }
+  .toast-centred { padding: 20px 40px 20px 18px; }
+  .toast-centred .toast-title { font-size: 17px; }
+}
+
+/* Password field with its visibility toggle. */
+.password-field { position: relative; }
+.password-field input { padding-right: 64px !important; }
+.password-toggle {
+  position: absolute; top: 50%; right: 8px; transform: translateY(-50%);
+  padding: 4px 8px; border: none; background: transparent; border-radius: 6px;
+  font-family: var(--sans); font-size: 12px; font-weight: 600;
+  color: var(--teal); cursor: pointer;
+}
+.password-toggle:hover { text-decoration: underline; }
+
 .privacy { max-width: 820px; margin: 0 auto; padding: 72px 24px 32px; }
 .privacy h2 { font-family: var(--serif); font-size: 32px; font-weight: 400; margin-bottom: 10px; }
 .privacy .lede { color: var(--ink-sec); font-size: 16px; line-height: 1.65; margin-bottom: 28px; }
@@ -177,6 +240,7 @@ button.nav-cta { border: none; cursor: pointer; font-family: var(--sans); }
     <a class="nav-link" href="#features">Features</a>
     <a class="nav-link" href="#how">How it works</a>
       <a class="nav-link" href="#privacy">Privacy</a>
+    <a class="nav-link" href="#contact">Email us</a>
     <button class="nav-cta" id="landingCta" type="button" onclick="openSignIn()">Sign in</button>
   </div>
 </nav>
@@ -443,6 +507,45 @@ button.nav-cta { border: none; cursor: pointer; font-family: var(--sans); }
   </p>
 </section>
 
+<section class="contact" id="contact">
+  <div class="contact-inner">
+    <h2>Email us</h2>
+    <p class="lede">
+      For hospitals, clinics and research groups: if you want to discuss the
+      framework, ask how it would fit an existing records system, request the
+      paper, or arrange a walkthrough, write to any of us. We answer from our
+      own accounts, so one address is enough.
+    </p>
+
+    <div class="contact-cards">
+      <div class="contact-card">
+        <div class="who">D. Sharan Tej</div>
+        <div class="usn">1CD23IS150</div>
+        <a href="mailto:Sharantej77@gmail.com">Sharantej77@gmail.com</a>
+      </div>
+      <div class="contact-card">
+        <div class="who">Anirudh Kottakota</div>
+        <div class="usn">1CD23IS012</div>
+        <a href="mailto:kkanirudh05@gmail.com">kkanirudh05@gmail.com</a>
+      </div>
+      <div class="contact-card">
+        <div class="who">S. Shreyas</div>
+        <div class="usn">1CD23IS132</div>
+        <a href="mailto:shreyass093@gmail.com">shreyass093@gmail.com</a>
+      </div>
+    </div>
+
+    <p class="contact-note">
+      Department of Information Science and Engineering, Cambridge Institute of
+      Technology, Bengaluru, under the guidance of Prof. M. Shivakumar.
+      <br>
+      <strong>Please do not email patient information.</strong> This is a
+      research project rather than a clinical service, and ordinary email is
+      not a safe place for health data. Describe the problem, not the patient.
+    </p>
+  </div>
+</section>
+
 <section class="cta-band">
   <h2>Ready to secure your health records?</h2>
   <p>Open the dashboard and start managing your data on the blockchain.</p>
@@ -463,6 +566,7 @@ button.nav-cta { border: none; cursor: pointer; font-family: var(--sans); }
     <a href="/database">Database</a>
     <a href="#how">How it works</a>
       <a href="#privacy">Privacy</a>
+    <a href="#contact">Email us</a>
   </div>
   <div class="footer-copy">D. Sharan Tej &middot; Anirudh Kottakota &middot; S. Shreyas &middot; Cambridge Institute of Technology<br>Built for academic and research purposes · AHE-DHA encryption + Ethereum smart contracts</div>
 </footer>
@@ -644,7 +748,11 @@ window.addEventListener('resize', ()=>{ if(animRaf) cancelAnimationFrame(animRaf
     <input id="signInUser" list="signInAccounts" autocomplete="username" placeholder="username, patient id or mobile number">
     <datalist id="signInAccounts"></datalist>
     <label for="signInPass">Password</label>
-    <input id="signInPass" type="password" autocomplete="current-password" placeholder="password">
+    <div class="password-field">
+      <input id="signInPass" type="password" autocomplete="current-password" placeholder="password">
+      <button type="button" id="signInPassToggle" class="password-toggle"
+              aria-pressed="false" aria-label="Show password">Show</button>
+    </div>
     <div class="signin-actions">
       <button type="button" class="cancel" onclick="closeSignIn()">Cancel</button>
       <button type="button" class="go" onclick="submitSignIn()">Sign in</button>

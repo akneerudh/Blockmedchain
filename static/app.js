@@ -15,6 +15,12 @@ let identity = null;
 
 // ---- Init ----
 document.addEventListener("DOMContentLoaded", async () => {
+    // Wiring the controls comes first, before anything that awaits the
+    // network. Behind the awaits, a slow or failed /whoami or /api/status
+    // left the sign-in dialog's own buttons dead, which is exactly when a
+    // visitor is most likely to be trying to use them.
+    wirePasswordToggle();
+
     await refreshSession();
     await checkConnection();
 
@@ -30,6 +36,37 @@ document.addEventListener("DOMContentLoaded", async () => {
     loadProviders();
     loadMyProfile();
 });
+
+/**
+ * Wire the show-password control in the sign-in dialog.
+ *
+ * A generated patient password is twelve random characters, and a mobile
+ * number is a second identifier rather than an easier secret, so the password
+ * is still the hard part to type. Being able to see it is what stops a
+ * mistyped character reading as a rejected account.
+ *
+ * Bound here rather than with an inline onclick, so the button does not add
+ * to the inline handlers that currently force 'unsafe-inline' in the CSP.
+ */
+function wirePasswordToggle() {
+    const toggle = document.getElementById("signInPassToggle");
+    const field = document.getElementById("signInPass");
+    if (!toggle || !field) return;
+
+    toggle.addEventListener("click", () => {
+        const shown = field.type === "text";
+        field.type = shown ? "password" : "text";
+        toggle.textContent = shown ? "Show" : "Hide";
+        toggle.setAttribute("aria-pressed", String(!shown));
+        toggle.setAttribute(
+            "aria-label", shown ? "Show password" : "Hide password"
+        );
+        // Typing should continue where it left off, not at the start.
+        field.focus();
+        const end = field.value.length;
+        field.setSelectionRange(end, end);
+    });
+}
 
 // ============================================================
 // Session
@@ -873,8 +910,46 @@ async function changePassword() {
 // Toast Notifications
 // ============================================================
 
+//: How long a notice stays up. Errors get longer, because they carry the
+//: reason something failed and that is the one message worth reading twice.
+const TOAST_MS = 4000;
+const ERROR_TOAST_MS = 9000;
+
+
+/**
+ * The centre-screen host for errors, created on first use.
+ *
+ * Built here rather than in the templates so both the dashboards and the
+ * landing page get it from one place; they have separate markup but share
+ * this file.
+ */
+function errorToastHost() {
+    let host = document.getElementById("toastCentre");
+    if (!host) {
+        host = document.createElement("div");
+        host.id = "toastCentre";
+        host.className = "toast-centre";
+        document.body.appendChild(host);
+    }
+    return host;
+}
+
+
+/**
+ * Show a notice.
+ *
+ * Errors are centred on screen and rendered large, because the earlier
+ * treatment put them in the bottom corner at the same weight as a success,
+ * where a refusal that explains itself, a quota, a role, a failed decrypt,
+ * went unread. Successes stay in the corner: they confirm something the user
+ * just did and do not need the middle of the screen.
+ */
 function toast(type, title, message) {
-    const container = document.getElementById("toastContainer");
+    const isError = type === "error";
+    const container = isError
+        ? errorToastHost()
+        : document.getElementById("toastContainer");
+    if (!container) return;
 
     const icons = {
         success: `<svg class="toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`,
@@ -883,7 +958,11 @@ function toast(type, title, message) {
     };
 
     const el = document.createElement("div");
-    el.className = `toast toast-${type}`;
+    el.className = `toast toast-${type}` + (isError ? " toast-centred" : "");
+    // An error interrupts, so it is announced. A success is a confirmation of
+    // something the user just did, and interrupting a screen reader for it is
+    // noise.
+    el.setAttribute("role", isError ? "alert" : "status");
     // Titles are ours, but messages routinely carry server text and error
     // strings, so they are escaped rather than trusted.
     el.innerHTML = `
@@ -894,12 +973,28 @@ function toast(type, title, message) {
         </div>
     `;
 
-    container.appendChild(el);
-
-    setTimeout(() => {
+    const dismiss = () => {
+        if (el.classList.contains("removing")) return;
         el.classList.add("removing");
         setTimeout(() => el.remove(), 300);
-    }, 4000);
+    };
+
+    if (isError) {
+        // A centred card sits over the page, so it needs a way out that does
+        // not depend on waiting. Built as an element with a listener rather
+        // than inline markup, to keep new inline handlers out of the CSP.
+        const close = document.createElement("button");
+        close.type = "button";
+        close.className = "toast-dismiss";
+        close.setAttribute("aria-label", "Dismiss");
+        close.textContent = "×";
+        close.addEventListener("click", dismiss);
+        el.appendChild(close);
+    }
+
+    container.appendChild(el);
+
+    setTimeout(dismiss, isError ? ERROR_TOAST_MS : TOAST_MS);
 }
 
 // ============================================================

@@ -1075,6 +1075,101 @@ select.input {
     word-break: break-all;
 }
 
+/* A password field with a visibility toggle sitting inside it. */
+.password-field { position: relative; }
+.password-field .input { padding-right: 64px; }
+
+.password-toggle {
+    position: absolute;
+    top: 50%; right: 8px;
+    transform: translateY(-50%);
+    padding: 4px 8px;
+    border: none;
+    background: transparent;
+    border-radius: 6px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--accent, #147A7A);
+    cursor: pointer;
+}
+.password-toggle:hover { text-decoration: underline; }
+
+/* ------------------------------------------------------------
+   Centred errors
+   ------------------------------------------------------------
+   Errors used to sit in the bottom corner at the same size as a success, so
+   a refusal that explains itself, a quota, a role, a failed decrypt, was easy
+   to miss entirely. They now take the middle of the screen at a size that can
+   be read across a room, which is the demo case that matters.
+*/
+
+.toast-centre {
+    position: fixed;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: min(560px, calc(100% - 32px));
+    z-index: 1100;
+    /* The host must not swallow clicks on the page behind it. Each card
+       turns them back on for itself. */
+    pointer-events: none;
+}
+
+.toast-centred {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    gap: 16px;
+    padding: 24px 44px 24px 24px;
+    border-left-width: 5px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.22);
+    pointer-events: auto;
+    animation: toastCentreIn 0.32s var(--ease-spring);
+}
+
+.toast-centred.removing { animation: toastCentreOut 0.3s var(--ease) forwards; }
+
+@keyframes toastCentreIn {
+    from { opacity: 0; transform: scale(0.94); }
+    to   { opacity: 1; transform: scale(1); }
+}
+@keyframes toastCentreOut {
+    to { opacity: 0; transform: scale(0.97); }
+}
+
+.toast-centred .toast-icon { width: 30px; height: 30px; margin-top: 2px; }
+.toast-centred .toast-title { font-size: 19px; margin-bottom: 6px; }
+.toast-centred .toast-message {
+    /* Larger, in the body face rather than mono, and wrapped on words. The
+       mono 10.5px was sized for a hash in a corner, not for a sentence
+       explaining why a read was refused. */
+    font-family: inherit;
+    font-size: 14.5px;
+    line-height: 1.55;
+    color: var(--text-2);
+    word-break: break-word;
+}
+
+.toast-dismiss {
+    position: absolute;
+    top: 10px; right: 12px;
+    width: 28px; height: 28px;
+    display: flex; align-items: center; justify-content: center;
+    border: none;
+    background: transparent;
+    border-radius: 50%;
+    font-size: 20px;
+    line-height: 1;
+    color: var(--text-3);
+    cursor: pointer;
+    transition: background 0.12s, color 0.12s;
+}
+.toast-dismiss:hover { background: var(--bg-2, rgba(0,0,0,.05)); color: var(--text-1); }
+
 .toast-success { border-left: 3px solid var(--success); }
 .toast-error   { border-left: 3px solid var(--danger); }
 .toast-info    { border-left: 3px solid var(--accent); }
@@ -1180,6 +1275,9 @@ select.input {
     .form-row, .form-row-3 { flex-direction: column; gap: 0; }
     .toast { min-width: 280px; max-width: calc(100vw - 32px); }
     .toast-container { right: 16px; left: 16px; bottom: 16px; }
+    .toast-centre { width: calc(100% - 24px); }
+    .toast-centred { padding: 20px 40px 20px 18px; }
+    .toast-centred .toast-title { font-size: 17px; }
 }
 
 /* ============================================================
