@@ -361,6 +361,9 @@ Technology, Bengaluru.
 
 Under the guidance of Prof. M. Shivakumar.
 
+New to the repository? See [CONTRIBUTING.md](CONTRIBUTING.md) for how to get
+your first change merged and have it counted against your name.
+
 ---
 
 ## License
