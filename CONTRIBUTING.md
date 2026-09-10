@@ -4,6 +4,15 @@ For D. Sharan Tej and S. Shreyas. Takes about ten minutes.
 
 ---
 
+## Branch rules
+
+`main` is protected. Nobody pushes to it directly, and every pull request
+needs one approving review before it can be merged. Force pushes and branch
+deletion are blocked. Approvals are dismissed if the branch changes after
+the review, so a fresh review is needed after a fresh commit.
+
+---
+
 ## The one thing to understand first
 
 GitHub's contributors list counts **who wrote a commit** that is on the
@@ -118,8 +127,9 @@ Git prints a link. Open it.
 
 ### 8. Send it to Anirudh, do not merge it
 
-Your access lets you merge. Do not. Every change here is reviewed before it
-reaches `main`.
+The merge button will be greyed out, saying a review is required. That is
+expected. `main` is a protected branch, so nothing reaches it without one
+approval.
 
 - Send him the pull request link, or add him as a reviewer from the
   Reviewers box on the right of the page.
@@ -148,9 +158,8 @@ text, it is linked to your account and it counts.
 
 - **Wrong email on the commit.** The commit lands, but GitHub cannot tell
   it is yours. Fix with step 5's amend, then `git push --force-with-lease`.
-- **Merging your own or each other's pull requests.** Access allows it,
-  review policy does not. Merging past a review is how an unread change
-  reaches `main`.
+- **Waiting on a greyed out merge button.** It stays that way until
+  somebody approves. Nothing on your side unblocks it. Ask for the review.
 - **Only committing to a branch.** It has to reach `main`, which happens
   when the pull request is merged in step 8.
 - **Faking authorship with `--author`.** Do not. The point is a record of
