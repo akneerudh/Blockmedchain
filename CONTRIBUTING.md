@@ -116,18 +116,24 @@ Git prints a link. Open it.
 - Give it a title, for example "Add contribution notes for Sharan Tej"
 - Click **Create pull request**
 
-### 8. Merge it
+### 8. Send it to Anirudh, do not merge it
 
-Anyone with access can merge, including you.
+Your access lets you merge. Do not. Every change here is reviewed before it
+reaches `main`.
 
-- Click **Squash and merge**, then confirm.
-- Squash keeps you as the author, which is the part that matters.
+- Send him the pull request link, or add him as a reviewer from the
+  Reviewers box on the right of the page.
+- He merges with **Squash and merge**, which keeps you as the author.
+
+Being reviewed does not cost you the credit. GitHub records who wrote a
+commit separately from who merged it.
 
 ---
 
 ## Check it worked
 
-Open https://github.com/akneerudh/Blockmedchain/graphs/contributors
+Once your pull request is merged, open
+https://github.com/akneerudh/Blockmedchain/graphs/contributors
 
 Your account should appear. GitHub caches this page, so allow up to a day
 before worrying.
@@ -142,10 +148,11 @@ text, it is linked to your account and it counts.
 
 - **Wrong email on the commit.** The commit lands, but GitHub cannot tell
   it is yours. Fix with step 5's amend, then `git push --force-with-lease`.
-- **Merging someone else's pull request.** That records you as the person
-  who merged, not the person who wrote it. It does not count.
-- **Only committing to a branch.** It has to reach `main`. That is what the
-  merge in step 8 does.
+- **Merging your own or each other's pull requests.** Access allows it,
+  review policy does not. Merging past a review is how an unread change
+  reaches `main`.
+- **Only committing to a branch.** It has to reach `main`, which happens
+  when the pull request is merged in step 8.
 - **Faking authorship with `--author`.** Do not. The point is a record of
   who actually did the work.
 
@@ -153,8 +160,9 @@ text, it is linked to your account and it counts.
 
 ## After the first one
 
-You do not need this guide again. Branch, commit, push, pull request,
-merge. Every commit you author on `main` from then on adds to your count.
+You do not need this guide again. Branch, commit, push, pull request, ask
+for a review. Every commit you author that reaches `main` adds to your
+count.
 
 Before starting anything new, get the latest code first:
 
