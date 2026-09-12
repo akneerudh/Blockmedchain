@@ -1,0 +1,314 @@
+% ---------------------------------------------------------------------------
+% BlockMedChain: corrections to the preview draft.
+%
+% Drop-in replacements for the incorrect passages in
+% blockmedchain_paper_PREVIEW.pdf, plus the Threat Model section that was
+% dropped between paper/draft_v2.md and that preview.
+%
+% Every value here is taken from the implementation:
+%   Eq. 1        ahe_dha/sensitivity.py
+%   Eq. 2        ahe_dha/anchors.py
+%   Eq. 3 to 5   ahe_dha/access.py
+%
+% Requires: amsmath, booktabs, tikz (for the replacement Fig. 2).
+% ---------------------------------------------------------------------------
+
+
+% ===========================================================================
+% 1. REPLACES Section III-D "Sensitivity Assessment"
+%
+% The preview states SS = (R + V)/2. That is not the implemented scheme and
+% it drops two of the four components, including the one carrying the most
+% weight.
+% ===========================================================================
+
+\subsection{Sensitivity Assessment}
+
+Not every medical record needs the same level of protection, so before
+anything is encrypted BlockMedChain scores it. Each record receives a Data
+Sensitivity Score in $[0,1]$ from four weighted components:
+
+\begin{equation}
+SS = 0.40\,F + 0.30\,C + 0.20\,R + 0.10\,V
+\label{eq:ss}
+\end{equation}
+
+\noindent\textbf{$F$, field score.} The summed weights of the fields actually
+present, normalised by the total weight of all fields. Fifteen columns carry
+weights from 1.00 (Name) down to 0.15 (Room Number), totalling 8.10. $F$
+therefore measures re-identifiability: a sparse record scores low regardless of
+its clinical content.
+
+\noindent\textbf{$C$, condition score.} Disclosure harm of the diagnosis.
+Cancer 1.00, diabetes 0.70, obesity 0.65, hypertension 0.60, asthma 0.45,
+arthritis 0.40. A condition that is present but unrecognised scores 0.60 rather
+than 0, so an unseen diagnosis is never treated as harmless. A missing
+condition scores 0.
+
+\noindent\textbf{$R$, result score.} Abnormal 1.00, inconclusive 0.60, normal
+0.20. Unrecognised results score 0.50; a missing result scores 0.
+
+\noindent\textbf{$V$, vulnerability score.} Derived from age: under 18 scores
+1.00, 75 and over 0.80, 60 to 74 0.60, otherwise 0.30. A missing or
+unparseable age scores 0.50.
+
+A field counts as present only if it is non-null and, after stripping and
+lowercasing, is not one of \texttt{""}, \texttt{nan}, \texttt{none},
+\texttt{null}, \texttt{na}.
+
+Once $SS$ is computed the record is sorted into one of three tiers, and that
+tier determines both the cipher and the anchoring cadence applied from that
+point on (Table~\ref{tab:tiers}).
+
+\begin{table}[!t]
+\caption{Tier Assignment and Cryptographic Policy}
+\label{tab:tiers}
+\centering
+\begin{tabular}{llllc}
+\toprule
+Tier & Score & Cipher & Key wrap & Anchor interval \\
+\midrule
+LOW    & $SS < 0.35$          & AES-128-GCM & RSA-2048-OAEP & every 10 records \\
+MEDIUM & $0.35 \le SS < 0.65$ & AES-256-GCM & RSA-2048-OAEP & every 5 records \\
+HIGH   & $SS \ge 0.65$        & AES-256-GCM & RSA-4096-OAEP & every record \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The tier selects AES key width and anchor cadence directly. This is the
+mechanism the contribution rests on: cryptographic policy is a function of the
+data rather than a design-time constant.
+
+
+% ===========================================================================
+% 2. REPLACES Fig. 2, the sensitivity-tier decision flow
+%
+% The preview figure repeats the incorrect SS = (R + V)/2 and shows only two
+% inputs. This version shows all four components and the tier policy each
+% branch selects.
+% ===========================================================================
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[
+  node distance=6mm,
+  box/.style={draw, rounded corners, align=center, inner sep=3pt,
+              font=\footnotesize, text width=58mm},
+  dec/.style={draw, diamond, aspect=2.6, align=center, inner sep=1pt,
+              font=\footnotesize},
+  tier/.style={draw, rounded corners, align=center, inner sep=3pt,
+               font=\footnotesize, text width=26mm},
+  >=latex
+]
+\node[box] (in) {Incoming record\\ components $F, C, R, V$};
+\node[box, below=of in] (score)
+  {$SS = 0.40F + 0.30C + 0.20R + 0.10V$};
+\node[dec, below=of score] (d1) {$SS < 0.35$?};
+\node[dec, below=10mm of d1] (d2) {$SS < 0.65$?};
+\node[tier, left=8mm of d1] (low)
+  {LOW\\ AES-128-GCM\\ anchor every 10};
+\node[tier, left=8mm of d2] (med)
+  {MEDIUM\\ AES-256-GCM\\ anchor every 5};
+\node[tier, below=8mm of d2] (high)
+  {HIGH\\ AES-256-GCM, RSA-4096\\ anchor every record};
+
+\draw[->] (in) -- (score);
+\draw[->] (score) -- (d1);
+\draw[->] (d1) -- node[above, font=\scriptsize] {yes} (low);
+\draw[->] (d1) -- node[right, font=\scriptsize] {no} (d2);
+\draw[->] (d2) -- node[above, font=\scriptsize] {yes} (med);
+\draw[->] (d2) -- node[right, font=\scriptsize] {no} (high);
+\end{tikzpicture}
+\caption{Sensitivity-tier decision flow. The combined score $SS$
+(Eq.~\ref{eq:ss}) is thresholded at 0.35 and 0.65 to select the cryptographic
+parameter tier applied by the AHE-DHA layer. The tier sets the AES key width,
+the RSA modulus used to wrap the session secret, and how often the anchor head
+is published.}
+\label{fig:tiers}
+\end{figure}
+
+
+% ===========================================================================
+% 3. REPLACES Section III-G "Hash Anchoring"
+%
+% The preview states H_i = SHA256(H_{i-1} || D_i), which omits the timestamp
+% and patient identifier that the implemented anchor actually commits to, and
+% does not define the genesis value.
+% ===========================================================================
+
+\subsection{Hash Anchoring}
+
+After a record is encrypted, its digest is folded into a running, time-ordered
+chain. Each write produces an anchor committing to the one before it:
+
+\begin{equation}
+H_i = \mathrm{SHA256}\big(H_{i-1} \,\|\, \mathit{ct\_hash}_i \,\|\,
+      \mathit{ts}_i \,\|\, \mathit{pid}_i\big)
+\label{eq:anchor}
+\end{equation}
+
+\noindent with $H_{-1}$ defined as 32 zero bytes. Here $\mathit{ct\_hash}_i$ is
+the SHA-256 digest of the stored ciphertext, $\mathit{ts}_i$ is the write
+timestamp and $\mathit{pid}_i$ is the patient identifier. Inputs concatenate as
+raw bytes; the timestamp and patient identifier are UTF-8 encoded. Binding the
+timestamp and patient identifier into the anchor, rather than the ciphertext
+digest alone, means a record cannot be silently reassigned to another patient
+or backdated without breaking the chain.
+
+Because each anchor commits to the entire history behind it, altering one
+stored record invalidates every anchor after it. A single head value therefore
+attests to the whole sequence, which is what allows anchoring to cost one
+transaction per interval rather than one per record. The interval is set by the
+tier: HIGH every record, MEDIUM every fifth, LOW every tenth.
+
+Verification recomputes the chain from genesis and reports the index of the
+first broken link rather than a bare boolean, localising the damage. It detects
+an altered ciphertext hash, timestamp, patient identifier, stored anchor,
+stored previous anchor, or an out-of-sequence index. Chain state is persisted
+to disk, so tamper detection survives a restart.
+
+\noindent\textbf{Publication and monotonicity.}
+\texttt{EHRStorage.publishAnchorHead(head, index)} records the head on-chain,
+and \texttt{getAnchorHead} and \texttt{verifyAnchorHead} expose it for checking.
+The contract requires the index to strictly increase. Without that, anyone able
+to send a transaction could replace the head with an earlier but still
+internally valid one and thereby re-legitimise a truncated history;
+monotonicity makes the published head append-only. A zero head is refused.
+
+This matters because a truncated local chain still verifies internally:
+drop the last $N$ records and every remaining link is consistent. Only
+comparison against the published head detects it, which is why the chain
+endpoint reports the local head, the on-chain head, and the difference between
+their indices.
+
+
+% ===========================================================================
+% 4. NEW subsection, to follow Section III-I "Smart Contract Layer"
+%
+% The preview's abstract claims four parameters but never defines the fourth.
+% Table VI reports access-control results with no model behind them.
+% ===========================================================================
+
+\subsection{Access Sensitivity Weights}
+
+A read request is scored independently of any record, from role trust $R$,
+purpose fit $P$ and regulation allowance $C$:
+
+\begin{equation}
+W = \alpha R + \beta P + \gamma C,
+\quad \alpha = 0.50,\; \beta = 0.30,\; \gamma = 0.20
+\label{eq:weight}
+\end{equation}
+
+\noindent The weights sum to 1, so $W$ lies in $[0,1]$. Role trust is
+weighted highest because who is asking is the strongest single predictor of
+whether a request is legitimate; purpose refines it, since the same clinician
+asking for treatment and for research is not making the same request; and
+regulation is weighted lowest because it shifts every request under a regime
+equally rather than distinguishing between them. Component values are given in
+Table~\ref{tab:weights}.
+
+\begin{table}[!t]
+\caption{Access Weight Components}
+\label{tab:weights}
+\centering
+\begin{tabular}{ll}
+\toprule
+Component & Values \\
+\midrule
+$R$, role trust & treating doctor 0.90, doctor 0.75, nurse 0.60, \\
+                & pharmacist 0.50, researcher 0.30, admin 0.25, \\
+                & patient 0.20, unknown 0.10 \\
+\addlinespace
+$P$, purpose fit & treatment 1.00, emergency 0.95, diagnosis 0.90, \\
+                 & billing 0.50, audit 0.45, research 0.35, \\
+                 & unstated 0.20 \\
+\addlinespace
+$C$, regulation & none 0.70, HIPAA 0.55, DPDP 0.50, GDPR 0.45 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The record sets the bar it demands. The threshold rises linearly with the
+sensitivity of the record being requested:
+
+\begin{equation}
+T(SS) = 0.30 + 0.45\,SS
+\label{eq:threshold}
+\end{equation}
+
+\begin{equation}
+\mathrm{Access} =
+\begin{cases}
+1 & \text{if } W \ge T(SS) \\
+0 & \text{otherwise}
+\end{cases}
+\label{eq:access}
+\end{equation}
+
+\noindent $T$ ranges from 0.30 at $SS = 0$ to 0.75 at $SS = 1$. Separating the
+request weight from the record threshold, rather than folding sensitivity into
+a single blended score, means $W$ is independent of any record and can be
+computed once per requester and reused across a decision matrix, and a denial
+reports two interpretable numbers rather than one.
+
+Two rules sit outside the arithmetic. A patient reading their own record is
+always granted, since data subject access is a right under HIPAA and GDPR
+rather than a score to be cleared. A clinical role in a declared emergency
+receives break-glass access even when $W$ falls short, and the grant is flagged
+so the audit trail records that an override was used. Non-clinical roles
+receive no override.
+
+Because the data subject right is handled separately and absolutely, the
+\emph{patient} entry in the role table describes only a patient requesting
+another person's record, which is why it sits at 0.20 rather than at the top of
+the scale.
+
+
+% ===========================================================================
+% 5. RESTORED section. Insert between Section VI (Results and Discussion)
+%    and Section VII (Security Analysis and Limitations).
+%
+% Present in paper/draft_v2.md Section 13, absent from the preview.
+% ===========================================================================
+
+\section{Threat Model}
+
+We state the adversaries the design is meant to resist and what stops each of
+them.
+
+\noindent\textbf{Unauthorised provider.} A provider without permission attempts
+a read. The access check of Eq.~\ref{eq:access} refuses before any decryption
+occurs, and the refusal reports both $W$ and $T(SS)$ so the decision is
+auditable rather than opaque.
+
+\noindent\textbf{Off-chain data modification.} An attacker with access to
+storage alters a stored ciphertext. Its digest no longer matches the value
+recorded on-chain, and its anchor no longer matches the chain, so verification
+fails and reports the index at which it first failed.
+
+\noindent\textbf{Unauthorised disclosure.} An attacker obtains an encrypted
+file directly from storage. No per-record key is stored anywhere, and record
+keys are derived by HKDF from a session secret protected under RSA-OAEP, so
+ordinary file access yields ciphertext and nothing else.
+
+\noindent\textbf{Identity forgery.} A caller claims a privileged role or claims
+ownership of a record. Role and ownership are derived server-side from an
+authenticated session, so the claim has no effect on the decision. This closes
+a concrete defect in the earlier prototype, in which those fields were read
+from request parameters and a single query string granted access to any record.
+
+\noindent\textbf{History truncation.} An attacker drops the most recent $N$
+records from local storage. Every remaining link still verifies internally, so
+local verification alone cannot detect it. Comparison against the monotonic
+on-chain anchor head does, since the published index exceeds the local one.
+
+\noindent\textbf{Blockchain record modification.} Tampering with transaction
+history relies on the underlying consensus mechanism. Strength depends on which
+chain is used in production; the evaluation chain here is local and
+single-node, and no claim is made about consensus security beyond that.
+
+\noindent\textbf{Out of scope.} A compromised server is not resisted. Patient
+private keys are generated and held server-side in the demonstrator, so a
+server that is fully compromised can decrypt any record. This is discussed as
+the principal limitation in Section~\ref{sec:limitations}.
