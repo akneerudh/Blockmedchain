@@ -21,6 +21,21 @@
 html { scroll-behavior: smooth; }
 body { font-family: var(--sans); background: var(--paper); color: var(--ink); overflow-x: hidden; -webkit-font-smoothing: antialiased; }
 
+/* BUTTONS
+   Tactile keys, the same style as the dashboard buttons in style.css. Each
+   button sets --edge-color, drawn as a hard shadow under it. Hover lifts the
+   key a pixel and a press sinks it by the edge height. :where() keeps these
+   rules at zero specificity, so each button's own rule always wins. */
+:where(.nav-cta, .btn-hero, .btn-cta-light, .btn-cta-outline, .signin-actions button, .mock-btn) {
+  --edge: 3px; --edge-color: transparent;
+  border-radius: 10px;
+  box-shadow: 0 var(--edge) 0 var(--edge-color);
+  transition: background .15s, border-color .15s, transform .1s, box-shadow .1s;
+}
+:where(.nav-cta, .btn-hero, .btn-cta-light, .btn-cta-outline, .signin-actions button, .mock-btn):hover { transform: translateY(-1px); }
+:where(.nav-cta, .btn-hero, .btn-cta-light, .btn-cta-outline, .signin-actions button, .mock-btn):active { transform: translateY(var(--edge)); box-shadow: 0 0 0 var(--edge-color); }
+:where(.nav-cta, .btn-hero, .btn-cta-light, .btn-cta-outline, .signin-actions button, .mock-btn):focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
+
 /* NAV */
 nav {
   position: fixed; top: 0; left: 0; right: 0; z-index: 100;
@@ -34,8 +49,8 @@ nav {
 .nav-links { display: flex; align-items: center; gap: 4px; }
 .nav-link { font-size: 14px; font-weight: 500; color: var(--ink-sec); padding: 7px 14px; border-radius: 999px; text-decoration: none; transition: background .12s; }
 .nav-link:hover { background: var(--cream); }
-.nav-cta { background: var(--teal-deep); color: #fff; font-size: 14px; font-weight: 600; padding: 8px 22px; border-radius: 999px; text-decoration: none; transition: opacity .12s; }
-.nav-cta:hover { opacity: .85; }
+.nav-cta { background: var(--teal); color: #fff; font-size: 14px; font-weight: 600; padding: 8px 22px; text-decoration: none; --edge-color: var(--teal-deep); }
+.nav-cta:hover { background: #168080; }
 
 /* HERO */
 .hero { position: relative; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 100px 24px 0; overflow: hidden; }
@@ -44,9 +59,10 @@ nav {
 .hero h1 { font-family: var(--serif); font-size: clamp(36px, 6.5vw, 76px); text-align: center; color: var(--ink); line-height: 1.08; letter-spacing: -.02em; max-width: 800px; font-weight: 400; }
 .hero-sub { font-size: 17px; color: var(--ink-muted); text-align: center; margin-top: 18px; max-width: 440px; line-height: 1.65; }
 .hero-actions { display: flex; gap: 10px; margin-top: 28px; flex-wrap: wrap; justify-content: center; }
-.btn-hero { display: inline-flex; align-items: center; gap: 8px; padding: 12px 26px; border-radius: 999px; font-size: 15px; font-weight: 600; text-decoration: none; border: none; cursor: pointer; font-family: var(--sans); }
-.btn-dark { background: var(--ink); color: #fff; }
-.btn-outline { background: transparent; color: var(--ink); border: 1.5px solid rgba(0,0,0,.18); }
+.btn-hero { display: inline-flex; align-items: center; gap: 8px; padding: 12px 26px; font-size: 15px; font-weight: 600; text-decoration: none; border: 1.5px solid transparent; cursor: pointer; font-family: var(--sans); }
+.btn-primary { background: var(--teal); color: #fff; --edge-color: var(--teal-deep); }
+.btn-primary:hover { background: #168080; }
+.btn-outline { background: var(--paper); color: var(--ink); border-color: var(--ink-faint); --edge-color: var(--ink-faint); }
 .btn-outline:hover { background: var(--cream); }
 canvas#wave { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; }
 .hero > :not(canvas) { position: relative; z-index: 1; }
@@ -79,6 +95,9 @@ canvas#wave { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 
 .fcard-row:last-child { border-bottom: none; }
 .fdot { width:32px; height:32px; border-radius:50%; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
 .fpill { display:inline-flex; align-items:center; gap:4px; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:600; }
+.mock-btn { flex:1; padding:8px 0; font-size:12px; font-weight:600; color:#fff; border:none; cursor:pointer; font-family:var(--sans); text-decoration:none; text-align:center; --edge:2px; }
+.mock-grant { background:#4A7A5E; --edge-color:#2F5642; }
+.mock-revoke { background:#A84E32; --edge-color:#7A3822; }
 
 .fcard-light { background: rgba(0,0,0,.04); border: 1px solid rgba(0,0,0,.08); border-radius: 12px; padding: 18px 20px; width:100%; max-width:320px; }
 .fcard-light-row { display:flex; align-items:center; gap:12px; padding:9px 0; border-bottom:1px solid rgba(0,0,0,.07); }
@@ -102,7 +121,7 @@ canvas#wave { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 
 .how-hd h2 { font-family:var(--serif); font-size:clamp(28px,3.8vw,50px); color:var(--ink); letter-spacing:-.02em; margin-bottom:12px; font-weight:400; }
 .how-hd p { font-size:15px; color:var(--ink-muted); max-width:460px; margin:0 auto; line-height:1.65; }
 .how-tabs { display:flex; justify-content:center; gap:8px; margin-bottom:28px; flex-wrap:wrap; }
-.how-tab { padding:7px 18px; border-radius:999px; font-size:13px; font-weight:600; cursor:pointer; border:1.5px solid rgba(0,0,0,.12); background:transparent; color:var(--ink-sec); font-family:var(--sans); transition:all .12s; }
+.how-tab { padding:7px 18px; border-radius:10px; font-size:13px; font-weight:600; cursor:pointer; border:1.5px solid rgba(0,0,0,.12); background:transparent; color:var(--ink-sec); font-family:var(--sans); transition:all .12s; }
 .how-tab.active { background:var(--teal-deep); color:#fff; border-color:var(--teal-deep); }
 canvas#anim { display:block; width:100%; max-width:860px; height:420px; margin:0 auto; border-radius:14px; background:#0a1a1a; }
 .how-steps { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:14px; max-width:860px; margin:32px auto 0; }
@@ -133,10 +152,11 @@ canvas#anim { display:block; width:100%; max-width:860px; height:420px; margin:0
 .cta-band h2 { font-family:var(--serif); font-size:clamp(28px,3.5vw,48px); color:#fff; margin-bottom:14px; font-weight:400; }
 .cta-band p { font-size:15px; color:rgba(255,255,255,.6); margin-bottom:28px; }
 .cta-actions { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; }
-.btn-cta-light { display:inline-flex; align-items:center; gap:8px; padding:13px 28px; border-radius:999px; font-size:15px; font-weight:600; text-decoration:none; background:#fff; color:var(--teal-deep); border:none; cursor:pointer; font-family:var(--sans); transition:opacity .12s; }
-.btn-cta-light:hover { opacity:.9; }
-.btn-cta-outline { display:inline-flex; align-items:center; gap:8px; padding:13px 28px; border-radius:999px; font-size:15px; font-weight:600; text-decoration:none; background:transparent; color:#fff; border:2px solid rgba(255,255,255,.35); cursor:pointer; font-family:var(--sans); transition:all .12s; }
-.btn-cta-outline:hover { border-color:rgba(255,255,255,.7); }
+.btn-cta-light { display:inline-flex; align-items:center; gap:8px; padding:13px 28px; font-size:15px; font-weight:600; text-decoration:none; background:#fff; color:var(--teal-deep); border:1.5px solid transparent; cursor:pointer; font-family:var(--sans); --edge-color:#9FC2C0; }
+.btn-cta-light:hover { background:var(--teal-light); }
+.btn-cta-outline { display:inline-flex; align-items:center; gap:8px; padding:13px 28px; font-size:15px; font-weight:600; text-decoration:none; background:rgba(255,255,255,.08); color:#fff; border:1.5px solid rgba(255,255,255,.3); cursor:pointer; font-family:var(--sans); --edge-color:rgba(0,0,0,.3); }
+.btn-cta-outline:hover { background:rgba(255,255,255,.14); border-color:rgba(255,255,255,.55); }
+.btn-cta-light:focus-visible, .btn-cta-outline:focus-visible { outline-color:#fff; }
 
 /* FOOTER */
 footer { background:var(--teal-deep); border-top:1px solid rgba(255,255,255,.1); padding:36px 48px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px; }
@@ -164,9 +184,10 @@ footer { background:var(--teal-deep); border-top:1px solid rgba(255,255,255,.1);
 .signin-dialog label { display: block; font-size: 12px; font-weight: 600; color: var(--ink-sec); margin: 14px 0 6px; }
 .signin-dialog input { width: 100%; padding: 10px 12px; border: 1px solid rgba(0,0,0,.18); border-radius: 8px; font-size: 14px; font-family: var(--sans); }
 .signin-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
-.signin-actions button { padding: 10px 18px; border-radius: 999px; font-size: 14px; font-weight: 600; cursor: pointer; font-family: var(--sans); }
-.signin-actions .cancel { background: transparent; border: 1.5px solid rgba(0,0,0,.18); color: var(--ink); }
-.signin-actions .go { background: var(--ink); color: #fff; border: none; }
+.signin-actions button { padding: 10px 18px; font-size: 14px; font-weight: 600; cursor: pointer; font-family: var(--sans); border: 1.5px solid transparent; }
+.signin-actions .cancel { background: #fff; border-color: var(--ink-faint); color: var(--ink-sec); --edge-color: var(--ink-faint); }
+.signin-actions .go { background: var(--teal); color: #fff; --edge-color: var(--teal-deep); }
+.signin-actions .go:hover { background: #168080; }
 button.nav-cta { border: none; cursor: pointer; font-family: var(--sans); }
 .toast-container { position: fixed; bottom: 24px; right: 24px; display: flex; flex-direction: column; gap: 10px; z-index: 999; }
 .toast { background: #fff; border: 1px solid rgba(0,0,0,.14); border-radius: 10px; padding: 12px 16px; box-shadow: 0 8px 24px rgba(0,0,0,.12); font-size: 13px; max-width: 320px; }
@@ -251,7 +272,7 @@ button.nav-cta { border: none; cursor: pointer; font-family: var(--sans); }
   <h1>Your health records,<br>secured by blockchain</h1>
   <p class="hero-sub">Patient-controlled access. Tamper-proof audit trail. Zero intermediaries.</p>
   <div class="hero-actions">
-    <a class="btn-hero btn-dark" href="/patient"><i class="fa-solid fa-shield-halved"></i> Patient Dashboard</a>
+    <a class="btn-hero btn-primary" href="/patient"><i class="fa-solid fa-shield-halved"></i> Patient Dashboard</a>
     <a class="btn-hero btn-outline" href="/provider"><i class="fa-solid fa-stethoscope"></i> Provider View</a>
     <a class="btn-hero btn-outline" href="#how">How it works</a>
   </div>
@@ -363,8 +384,8 @@ button.nav-cta { border: none; cursor: pointer; font-family: var(--sans); }
         <span class="fpill" style="background:var(--sienna-light);color:var(--sienna)">Revoked</span>
       </div>
       <div style="margin-top:14px;display:flex;gap:8px">
-        <a href="/patient" style="flex:1;padding:8px 0;border-radius:999px;background:var(--sage);color:#fff;font-size:12px;font-weight:600;border:none;cursor:pointer;font-family:var(--sans);text-decoration:none;text-align:center"><i class="fa-solid fa-key" style="margin-right:4px"></i>Grant</a>
-        <button style="flex:1;padding:8px 0;border-radius:999px;background:var(--sienna-light);color:var(--sienna);font-size:12px;font-weight:600;border:2px solid var(--sienna);cursor:pointer;font-family:var(--sans)"><i class="fa-solid fa-ban" style="margin-right:4px"></i>Revoke</button>
+        <a class="mock-btn mock-grant" href="/patient"><i class="fa-solid fa-key" style="margin-right:4px"></i>Grant</a>
+        <button class="mock-btn mock-revoke" type="button"><i class="fa-solid fa-ban" style="margin-right:4px"></i>Revoke</button>
       </div>
     </div>
   </div>

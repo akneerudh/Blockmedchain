@@ -542,21 +542,35 @@ select.input {
 
 /* ============================================================
    Buttons
-   ============================================================ */
+   ============================================================
+   Tactile keys. Each variant sets --edge-color, drawn as a hard shadow
+   under the button. Hover lifts the key a pixel and a press sinks it by the
+   edge height. A disabled button stays sunk, which is how setLoading() in
+   app.js shows a request in flight.
+
+   Success and danger fills are one step darker than --success and --danger,
+   because white text on those fails WCAG AA at this size.
+*/
 
 .btn {
+    --edge: 3px;
+    --edge-color: transparent;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: 7px;
     padding: 9px 18px;
-    border: none;
-    border-radius: var(--radius-sm);
+    border: 1.5px solid transparent;
+    border-radius: 10px;
     font-family: var(--font-body);
     font-size: 13.5px;
     font-weight: 600;
+    line-height: 1.2;
+    text-decoration: none;
     cursor: pointer;
-    transition: all var(--dur) var(--ease);
+    box-shadow: 0 var(--edge) 0 var(--edge-color);
+    transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease),
+                color var(--dur) var(--ease), transform 100ms ease, box-shadow 100ms ease;
     white-space: nowrap;
     letter-spacing: -0.1px;
     position: relative;
@@ -564,55 +578,50 @@ select.input {
 }
 
 .btn::after { display: none; }
-.btn:active { transform: scale(0.97); }
+.btn:hover  { transform: translateY(-1px); }
+.btn:active {
+    transform: translateY(var(--edge));
+    box-shadow: 0 0 0 var(--edge-color);
+}
+.btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+}
 
 .btn-primary {
     background: var(--accent);
     color: #ffffff;
-    box-shadow: 0 1px 3px rgba(13,79,79,0.22);
+    --edge-color: var(--accent-dark);
 }
-.btn-primary:hover {
-    background: var(--accent-dark);
-    box-shadow: var(--shadow-accent);
-}
+.btn-primary:hover { background: #168080; }
 
 .btn-success {
-    background: var(--success);
-    color: #ffffff;
-}
-.btn-success:hover {
     background: #4A7A5E;
-    box-shadow: 0 6px 20px rgba(95,138,114,0.30);
+    color: #ffffff;
+    --edge-color: #2F5642;
 }
 
 .btn-danger {
-    background: var(--danger);
-    color: #ffffff;
-}
-.btn-danger:hover {
     background: #A84E32;
-    box-shadow: 0 6px 20px rgba(196,93,62,0.30);
+    color: #ffffff;
+    --edge-color: #7A3822;
 }
 
 .btn-outline {
     background: var(--surface);
-    border: 1px solid var(--border-2);
+    border-color: var(--border);
     color: var(--text-2);
-}
-.btn-outline:hover {
-    border-color: var(--accent);
-    color: var(--accent-dark);
-    background: var(--accent-light);
+    --edge-color: var(--border);
 }
 
-.btn-sm { padding: 6px 14px; font-size: 12.5px; }
+.btn-sm { --edge: 2px; padding: 6px 14px; font-size: 12.5px; }
 .btn-full { width: 100%; }
 
 .btn:disabled {
-    opacity: 0.4;
+    opacity: 0.7;
     cursor: not-allowed;
-    transform: none;
-    box-shadow: none;
+    transform: translateY(var(--edge));
+    box-shadow: 0 0 0 var(--edge-color);
 }
 
 .btn-group { display: flex; gap: 10px; }
@@ -1206,8 +1215,9 @@ select.input {
 
 .btn-connected {
     border-color: var(--success) !important;
-    color: var(--success) !important;
+    color: #3A6650 !important;
     background: var(--success-light) !important;
+    --edge-color: var(--success) !important;
 }
 
 /* ============================================================
