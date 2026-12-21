@@ -1,3 +1,7 @@
+# FILE IN ONE LINE: joins the four parameters into the two real actions, saving
+# a record and reading a record.
+# Saving: score it, get the session key, encrypt, add to the hash chain.
+# Reading: check permission first, then rebuild the key, then decrypt.
 """
 AHE-DHA pipeline. Composes all four parameters into a write and read path.
 
@@ -45,6 +49,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+# Import the four parameters from their files.
 try:
     from .access import evaluate_access
     from .anchors import AnchorChain, ciphertext_digest, should_anchor
@@ -71,17 +76,20 @@ except ImportError:  # pragma: no cover - direct script execution
     )
 
 
+# A format tag written into every saved file so we know how to read it.
 #: Written into every envelope. Bump when the envelope shape changes so old
 #: files are detected rather than misparsed.
 ENVELOPE_FORMAT = "ahe-dha/1"
 
 #: Subdirectory holding wrapped session secrets.
+# Where the locked session secrets and the hash chain are stored.
 SESSION_DIRNAME = "_sessions"
 
 #: Filename holding the serialised anchor chain.
 CHAIN_FILENAME = "_anchor_chain.json"
 
 
+# Error types. AccessDeniedError carries the numbers behind a refusal.
 class PipelineError(Exception):
     """Raised when an envelope or session cannot be handled."""
 
@@ -98,6 +106,7 @@ class AccessDeniedError(PipelineError):
         )
 
 
+# Current time in a standard text format.
 def _utc_now():
     """Current time as a UTC ISO 8601 string."""
     return datetime.now(timezone.utc).isoformat()
@@ -107,6 +116,7 @@ def _utc_now():
 # Session store
 # ---------------------------------------------------------------------------
 
+# Keeps one active session per patient and saves each locked secret to disk.
 class SessionStore:
     """
     Holds one live session per patient and persists each wrapped secret.
@@ -116,6 +126,7 @@ class SessionStore:
     in memory so consecutive writes do not reread from disk.
     """
 
+    # Sets the storage folder and the session limits.
     def __init__(self, root, ttl_seconds=DEFAULT_TTL_SECONDS,
                  max_records=DEFAULT_MAX_RECORDS):
         self.root = Path(root) / SESSION_DIRNAME
@@ -123,10 +134,14 @@ class SessionStore:
         self.max_records = max_records
         self._live = {}
 
+    # File name for a session's locked secret.
     def path_for(self, session_id):
         """Path of the wrapped secret file for a session id."""
         return self.root / f"{session_id}.json"
 
+    # Reuses the patient's live session, or creates a new one and saves its
+    # secret locked with the patient's public key. This is the only RSA write
+    # operation.
     def get_or_create(self, patient_id, public_key):
         """
         Return the patient's current session, creating one if needed.
@@ -149,6 +164,7 @@ class SessionStore:
         self._live[patient_id] = session
         return session
 
+    # Reads a locked secret from disk and unlocks it with the private key.
     def load(self, session_id, private_key):
         """
         Rebuild a session from disk. One RSA private key operation.
@@ -165,6 +181,7 @@ class SessionStore:
         envelope = json.loads(path.read_text(encoding="utf-8"))
         return unwrap_session(envelope, private_key)
 
+    # Forgets the cached session so the next record starts a new one.
     def forget(self, patient_id):
         """Drop a patient's cached session, forcing a new one on next write."""
         self._live.pop(patient_id, None)
@@ -174,6 +191,7 @@ class SessionStore:
 # Anchor chain persistence
 # ---------------------------------------------------------------------------
 
+# Loads the saved hash chain, or starts a new one.
 def load_chain(root):
     """
     Load the anchor chain from disk, or start a fresh one.
@@ -188,6 +206,7 @@ def load_chain(root):
     return AnchorChain.from_dict(json.loads(path.read_text(encoding="utf-8")))
 
 
+# Saves the hash chain to disk.
 def save_chain(chain, root):
     """Write the anchor chain to disk. Returns the path written."""
     root = Path(root)
@@ -201,6 +220,7 @@ def save_chain(chain, root):
 # Write path
 # ---------------------------------------------------------------------------
 
+# THE WRITE PATH, the heart of the project.
 def encrypt_record(record, patient_id, record_id, public_key, chain, store):
     """
     Run the full AHE-DHA write path for one record.
@@ -208,12 +228,17 @@ def encrypt_record(record, patient_id, record_id, public_key, chain, store):
     Returns the envelope dict. The caller persists it and, if
     envelope["anchor"]["publish"] is True, writes the head anchor on-chain.
     """
+    # Step 1: score the record (Parameter 1).
     score, tier, policy = classify_record(record)
     session = store.get_or_create(patient_id, public_key)
 
+    # Step 2: turn the record into text and encrypt it with a session key
+    # (Parameter 2).
     plaintext = json.dumps(record, ensure_ascii=False, sort_keys=True).encode("utf-8")
     try:
         sealed = session.encrypt(record_id, tier, plaintext)
+    # If the session ran out at this exact moment, start a new one and retry
+    # once.
     except SessionExpiredError:
         # The session lapsed between the expiry check and this call. Force a
         # fresh one and retry once.
@@ -221,11 +246,16 @@ def encrypt_record(record, patient_id, record_id, public_key, chain, store):
         session = store.get_or_create(patient_id, public_key)
         sealed = session.encrypt(record_id, tier, plaintext)
 
+    # Step 3: fingerprint the encrypted data and add it to the chain (Parameter
+    # 3).
     timestamp = _utc_now()
     record_index = len(chain)
     digest = ciphertext_digest(bytes.fromhex(sealed["ciphertext"]))
     anchor = chain.append(digest, timestamp, patient_id, record_id, tier)
 
+    # Step 4: return the "envelope" to be stored: encrypted data plus the
+    # details needed to check and open it. "publish" says whether the chain head
+    # should go on the blockchain now.
     return {
         "format": ENVELOPE_FORMAT,
         "record_id": record_id,
@@ -259,11 +289,13 @@ def encrypt_record(record, patient_id, record_id, public_key, chain, store):
 # Read path
 # ---------------------------------------------------------------------------
 
+# Checks the file was written in our format.
 def is_supported(envelope):
     """True if this envelope was written by this pipeline."""
     return isinstance(envelope, dict) and envelope.get("format") == ENVELOPE_FORMAT
 
 
+# THE READ PATH.
 def decrypt_record(envelope, private_key, store, requester=None):
     """
     Run the full AHE-DHA read path for one envelope.
@@ -276,18 +308,25 @@ def decrypt_record(envelope, private_key, store, requester=None):
     Returns (record, decision) where decision is the parameter 4 result or
     None when no requester was supplied.
     """
+    # Reject files we do not understand.
     if not is_supported(envelope):
         raise PipelineError(
             f"unsupported envelope format {envelope.get('format')!r}, "
             f"expected {ENVELOPE_FORMAT!r}"
         )
 
+    # Step 1: permission check (Parameter 4). A refused request stops here,
+    # before any key is touched.
     decision = None
     if requester is not None:
         decision = evaluate_access(envelope["sensitivity"]["score"], **requester)
         if not decision["granted"]:
             raise AccessDeniedError(decision)
 
+    # Step 2: unlock the session secret, rebuild the record key and decrypt.
+    # Jury note: this function does not compare the hash chain. The integrity
+    # check happens in the web app, which reports it as a true or false flag
+    # alongside the record.
     session = store.load(envelope["session"]["session_id"], private_key)
     plaintext = session.decrypt(
         {
@@ -305,6 +344,7 @@ def decrypt_record(envelope, private_key, store, requester=None):
 # Self test
 # ---------------------------------------------------------------------------
 
+# Test helper: prints PASS or FAIL.
 def _check(results, label, condition, detail=""):
     """Record and print one assertion."""
     results.append(bool(condition))
@@ -314,6 +354,7 @@ def _check(results, label, condition, detail=""):
     return bool(condition)
 
 
+# End to end test with a temporary folder and three sample records.
 def _self_test():
     """Write and read records through the full four parameter pipeline."""
     import shutil
@@ -347,6 +388,7 @@ def _self_test():
              "Room Number": 205},
         ]
 
+        # Test 1: save the three records.
         # -- 1. write -----------------------------------------------------
         print("=" * 74)
         print("1. WRITE PATH")
@@ -378,6 +420,7 @@ def _self_test():
                f"{len(session_files)} file for {len(records)} records")
         print()
 
+        # Test 2: the hash chain is complete and survives a restart.
         # -- 2. anchors ---------------------------------------------------
         print("=" * 74)
         print("2. ANCHOR CHAIN")
@@ -396,6 +439,7 @@ def _self_test():
                envelopes[0]["anchor"]["publish"] is True)
         print()
 
+        # Test 3: read them back.
         # -- 3. read ------------------------------------------------------
         print("=" * 74)
         print("3. READ PATH")
@@ -406,6 +450,8 @@ def _self_test():
             _check(results, f"rec-{i:05d} round trips", recovered == records[i])
         print()
 
+        # Test 4: a doctor is allowed and a researcher is refused on the
+        # sensitive record.
         # -- 4. access gate -----------------------------------------------
         print("=" * 74)
         print("4. ACCESS GATE ON READ")
@@ -442,6 +488,7 @@ def _self_test():
                record == records[2] and decision["granted"])
         print()
 
+        # Test 5: broken or tampered files are rejected.
         # -- 5. failure modes ---------------------------------------------
         print("=" * 74)
         print("5. FAILURE MODES")
@@ -470,6 +517,7 @@ def _self_test():
                    exc.__class__.__name__)
         print()
 
+        # Test 6: one RSA operation covers all the records.
         # -- 6. cost ------------------------------------------------------
         print("=" * 74)
         print("6. RSA COST ON THE READ PATH")
@@ -492,6 +540,7 @@ def _self_test():
     return all(results)
 
 
+# Run this file directly to execute the test.
 if __name__ == "__main__":
     import sys
 

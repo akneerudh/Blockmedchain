@@ -1,3 +1,5 @@
+{# FILE IN ONE LINE: the shared frame of every dashboard page: menu, top bar and
+   sign-in box. Other pages plug their content into it. #}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -7,9 +9,12 @@
     <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:wght@300;400;500;600;700&family=Azeret+Mono:wght@400;500;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
     <link rel="stylesheet" href="{{ asset('style.css') }}">
+    <script src="{{ asset('theme.js') }}"></script>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#x1f3e5;</text></svg>">
 </head>
 <body>
+    {# Left menu. Which links appear depends on the signed-in role. Hiding a link
+       is only for convenience; the server still checks every request. #}
     <!-- Sidebar -->
     <aside class="sidebar">
         <div class="sidebar-accent"></div>
@@ -74,9 +79,11 @@
         </div>
     </aside>
 
+    {# Main area. #}
     <!-- Main -->
     <main class="main-content">
         {% if hosted %}
+        {# Warning shown only on the public demo. #}
         <!-- Public deployment. Anyone can reach the upload form, so the
              synthetic-data scope has to be stated where it cannot be missed,
              not buried in the README. -->
@@ -89,6 +96,7 @@
             a real person.</strong>
         </div>
         {% endif %}
+        {# Top bar with the page title and sign-in button. #}
         <header class="topbar">
             <div class="topbar-title">
                 <h1 class="site-title">BlockMedChain</h1>
@@ -99,6 +107,8 @@
                      AHE-DHA parameter 4 scores the signed-in role, so the
                      chosen account changes which records are readable. -->
                 <span class="session-chip" id="sessionChip" hidden></span>
+                <button type="button" class="btn btn-outline btn-sm theme-toggle"
+                        aria-label="Switch colour theme"></button>
                 <button class="btn btn-outline btn-sm" id="sessionBtn" onclick="openSignIn()">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                         <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/>
@@ -116,8 +126,10 @@
             </div>
         </header>
 
+        {# Each page's own content goes here. #}
         {% block content %}{% endblock %}
 
+        {# Sign-in pop-up. #}
         <dialog id="signInDialog" class="signin-dialog">
             <form method="dialog" onsubmit="return false;">
                 <h2 class="signin-title">Sign in to the sandbox</h2>
@@ -156,7 +168,7 @@
 
                 <div class="signin-actions">
                     <button type="button" class="btn btn-outline btn-sm" onclick="closeSignIn()">Cancel</button>
-                    <button type="button" class="btn btn-sm" onclick="submitSignIn()">Sign in</button>
+                    <button type="button" class="btn btn-primary btn-sm" onclick="submitSignIn()">Sign in</button>
                 </div>
             </form>
         </dialog>
@@ -164,6 +176,7 @@
         <div id="toastContainer" class="toast-container"></div>
     </main>
 
+    {# Loads the browser code (static/app.js). #}
     <script src="{{ asset('app.js') }}"></script>
 </body>
 </html>

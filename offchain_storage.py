@@ -1,3 +1,5 @@
+# FILE IN ONE LINE: saves encrypted records as files on disk and reads them
+# back. "Off-chain" means the real data lives here, not on the blockchain.
 """
 Off-chain Storage Module
 ========================
@@ -28,6 +30,7 @@ holding and routes accordingly, so records stored before the cutover remain
 readable.
 """
 
+# Standard tools for hashing, JSON, random ids and file paths.
 import hashlib
 import json
 import uuid
@@ -37,31 +40,38 @@ from typing import Tuple
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey, RSAPrivateKey
 
 import config
+# The AHE-DHA pipeline does the encryption.
 from ahe_dha import pipeline
 from ahe_dha.pipeline import SessionStore, load_chain, save_chain
 
 # Storage root. Resolved through config so a hosted deployment can point it
 # at a mounted volume; unset, it stays beside the source as it always did.
+# Folder that holds the records.
 STORAGE_ROOT = config.storage_root()
 
 #: Directory names under STORAGE_ROOT that are framework state, not patients.
+# Folder names that are system data, not patients.
 RESERVED_NAMES = {pipeline.SESSION_DIRNAME}
 
 
+# Creates a folder if it does not exist.
 def _ensure_dir(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
 
 
+# Makes a random id for a new record.
 def generate_record_id() -> str:
     """Generate a unique record ID."""
     return uuid.uuid4().hex
 
 
+# SHA-256 fingerprint of some bytes.
 def sha256_of_bytes(data: bytes) -> str:
     """Return the hex SHA-256 digest of raw bytes."""
     return hashlib.sha256(data).hexdigest()
 
 
+# Lists the patient folders.
 def patient_dirs(storage_root: Path = STORAGE_ROOT):
     """Yield patient directories, skipping framework state directories."""
     if not storage_root.exists():
@@ -75,6 +85,8 @@ def patient_dirs(storage_root: Path = STORAGE_ROOT):
 # Store
 # ---------------------------------------------------------------------------
 
+# SAVE: encrypt through AHE-DHA, write the file, and return its fingerprint for
+# the blockchain.
 def store_record(
     record: dict,
     patient_id: str,
@@ -106,20 +118,25 @@ def store_record(
     if record_id is None:
         record_id = generate_record_id()
 
+    # Step 1: encrypt.
     # 1. Encrypt through the four parameter pipeline
     envelope = pipeline.encrypt_record(
         record, patient_id, record_id, recipient_public_key, chain, session_store
     )
 
+    # Step 2: turn the envelope into file text.
     # 2. Serialize
     envelope_bytes = json.dumps(envelope, ensure_ascii=False, indent=2).encode("utf-8")
 
+    # Step 3: write it in the patient's folder.
     # 3. Write to disk
     patient_dir = storage_root / patient_id
     _ensure_dir(patient_dir)
     file_path = patient_dir / f"{record_id}.json"
     file_path.write_bytes(envelope_bytes)
 
+    # Step 4: fingerprint the whole file. This is what goes on the chain, so any
+    # edit to the file is detectable.
     # 4. Hash
     data_hash = sha256_of_bytes(envelope_bytes)
 
@@ -133,6 +150,7 @@ def store_record(
 # Retrieve
 # ---------------------------------------------------------------------------
 
+# LOAD: read the file and decrypt it, after the permission check.
 def retrieve_record(
     record_id: str,
     patient_id: str,
@@ -167,6 +185,7 @@ def retrieve_record(
     data_hash = sha256_of_bytes(envelope_bytes)
     envelope = json.loads(envelope_bytes)
 
+    # Files in the current format go through the pipeline.
     if pipeline.is_supported(envelope):
         if session_store is None:
             session_store = SessionStore(storage_root)
@@ -175,6 +194,8 @@ def retrieve_record(
         )
         return decrypted, data_hash, decision
 
+    # Files made by the first prototype are still supported, with the same
+    # permission check.
     # Pre-cutover envelope. Gate it too, then decrypt through the older
     # prototype. The legacy envelope carries its own sensitivity score. If it
     # is missing, assume maximum sensitivity so the gate fails closed rather
@@ -192,6 +213,7 @@ def retrieve_record(
     return legacy_decrypt(envelope, recipient_private_key), data_hash, decision
 
 
+# Deletes a record file. Used to undo a failed upload.
 def discard_record(
     record_id: str,
     patient_id: str,
@@ -219,6 +241,7 @@ def discard_record(
     return True
 
 
+# Tells which format a stored file uses.
 def envelope_format(
     record_id: str,
     patient_id: str,
@@ -236,6 +259,8 @@ def envelope_format(
 # Verify
 # ---------------------------------------------------------------------------
 
+# INTEGRITY CHECK: recalculate the file's fingerprint and compare it with the
+# one on the blockchain.
 def verify_integrity(
     record_id: str,
     patient_id: str,
@@ -254,6 +279,7 @@ def verify_integrity(
 # List
 # ---------------------------------------------------------------------------
 
+# Lists a patient's record ids.
 def list_patient_records(patient_id: str, storage_root: Path = STORAGE_ROOT) -> list[str]:
     """Return all record IDs stored for a patient."""
     patient_dir = storage_root / patient_id
@@ -266,6 +292,7 @@ def list_patient_records(patient_id: str, storage_root: Path = STORAGE_ROOT) -> 
 # Self-test
 # ---------------------------------------------------------------------------
 
+# Built-in test: save, verify, read, check permissions, then clean up.
 if __name__ == "__main__":
     import shutil
 

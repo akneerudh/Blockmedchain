@@ -1,3 +1,5 @@
+# FILE IN ONE LINE: hosting settings for Fly.io, where the live demo runs:
+# Singapore region, a persistent disk and a health check.
 # Fly.io deployment for the BlockMedChain demo.
 #
 # Chosen as the default because this is one stateful container that needs a

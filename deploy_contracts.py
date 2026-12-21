@@ -1,3 +1,5 @@
+# FILE IN ONE LINE: puts the three smart contracts on the blockchain and
+# remembers their addresses.
 """
 Deploy the three BlockMedChain contracts without Truffle.
 
@@ -48,16 +50,20 @@ import config
 
 #: Deployment order. AccessControl takes the registry address, so the
 #: registry has to exist first.
+# Order matters: AccessControl needs the registry's address.
 CONTRACTS = ("PatientRegistry", "EHRStorage", "AccessControl")
 
+# Folder with the compiled contracts.
 ARTIFACT_DIR = config.PROJECT_ROOT / "build" / "contracts"
 
 
+# The file that records the deployed addresses.
 def deployed_file() -> Path:
     """Where deployed addresses are recorded, beside the chain state."""
     return config.data_root() / "deployed.json"
 
 
+# Reads that file.
 def load_deployed() -> dict:
     """Read the address book, tolerating a missing or corrupt file."""
     path = deployed_file()
@@ -70,6 +76,7 @@ def load_deployed() -> dict:
         return {}
 
 
+# Saves that file.
 def save_deployed(book: dict) -> None:
     """Write the address book, creating the data root if needed."""
     path = deployed_file()
@@ -77,6 +84,7 @@ def save_deployed(book: dict) -> None:
     path.write_text(json.dumps(book, indent=2), encoding="utf-8")
 
 
+# Loads one compiled contract.
 def load_artifact(name: str) -> dict:
     """Read one compiled contract artifact."""
     path = ARTIFACT_DIR / f"{name}.json"
@@ -88,6 +96,7 @@ def load_artifact(name: str) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+# Is there any contract at this address?
 def has_code(w3: Web3, address: str) -> bool:
     """True when an address actually holds contract code on this chain."""
     try:
@@ -96,6 +105,7 @@ def has_code(w3: Web3, address: str) -> bool:
         return False
 
 
+# Is the contract at this address the same code we have now?
 def code_matches(w3: Web3, address: str, artifact: dict) -> bool:
     """True when the deployed code is the code we would deploy now.
 
@@ -121,6 +131,7 @@ def code_matches(w3: Web3, address: str, artifact: dict) -> bool:
     return actual.lower().lstrip("0x") == expected.lower().lstrip("0x")
 
 
+# Deploys one contract and waits for confirmation.
 def deploy_one(w3: Web3, name: str, deployer: str, args=()) -> str:
     """Deploy one contract and return its address."""
     artifact = load_artifact(name)
@@ -136,6 +147,7 @@ def deploy_one(w3: Web3, name: str, deployer: str, args=()) -> str:
     return receipt.contractAddress
 
 
+# Deploys only what is missing or out of date.
 def ensure_deployed(rpc_url=None) -> dict:
     """Deploy any contract this chain is missing. Returns name -> address."""
     rpc_url = rpc_url or os.environ.get(
@@ -207,6 +219,7 @@ def ensure_deployed(rpc_url=None) -> dict:
     return current
 
 
+# Command line entry point.
 def main() -> int:
     try:
         ensure_deployed()

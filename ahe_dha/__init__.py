@@ -1,3 +1,6 @@
+# FILE IN ONE LINE: the front door of the AHE-DHA package. It gathers the
+# functions of the four parameter files so the rest of the program can import
+# them from one place.
 """
 AHE-DHA: Adaptive Hybrid Encryption with Dynamic Hash Anchoring.
 
@@ -31,8 +34,10 @@ access
     Parameter 4. Access weights scored against a sensitivity driven threshold.
 """
 
+# Version number of the package.
 __version__ = "0.4.0"
 
+# Parameter 4: who may read.
 from .access import (
     ALPHA,
     BETA,
@@ -45,6 +50,7 @@ from .access import (
     evaluate_access,
     required_threshold,
 )
+# Parameter 3: tamper detection.
 from .anchors import (
     ANCHOR_SIZE,
     GENESIS_ANCHOR,
@@ -54,6 +60,7 @@ from .anchors import (
     compute_anchor,
     should_anchor,
 )
+# Parameter 2: the keys.
 from .session_keys import (
     DEFAULT_MAX_RECORDS,
     DEFAULT_TTL_SECONDS,
@@ -68,6 +75,7 @@ from .session_keys import (
     unwrap_session,
     wrap_session,
 )
+# Parameter 1: how sensitive a record is.
 from .sensitivity import (
     FIELD_WEIGHTS,
     TIER_LOW,
@@ -81,6 +89,7 @@ from .sensitivity import (
     map_to_tier,
 )
 
+# The list of names that other files are allowed to use.
 __all__ = [
     # Parameter 1: Data Sensitivity Score
     "FIELD_WEIGHTS",

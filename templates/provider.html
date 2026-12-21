@@ -1,3 +1,5 @@
+{# FILE IN ONE LINE: the hospital staff page: register a patient, upload a record
+   and retrieve a record. This is the main page for the demo. #}
 {% extends "base.html" %}
 {% set active_page = "provider" %}
 
@@ -5,6 +7,11 @@
 {% block heading %}Provider Dashboard{% endblock %}
 
 {% block content %}
+<section class="view active" id="view-provider">
+    {% if identity and identity.role in uploader_roles %}
+    <div class="section-label">Registration &amp; Upload</div>
+    <div class="grid grid-2 mb-4">
+    {# Registration form, shown only to admin and doctors. #}
     {% if identity and identity.role in registrar_roles %}
         <div class="card">
             <div class="card-header">
@@ -52,7 +59,7 @@
 
         <!-- Upload Record -->
     {% endif %}
-    {% if identity and identity.role in uploader_roles %}
+    {# Upload form. The whole section is already limited to uploader roles. #}
         <div class="card">
             <div class="card-header">
                 <h2>Upload EHR Record</h2>
@@ -64,8 +71,22 @@
                     <input type="text" id="uploadPatientId" placeholder="patient_001" class="input">
                 </div>
                 <div class="form-group">
-                    <label>Provider Account</label>
-                    <select id="uploadProviderIndex" class="input"></select>
+                    <label>Full Name</label>
+                    <input type="text" id="uploadName" placeholder="Bobby Jackson" class="input">
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Age</label>
+                        <input type="number" id="uploadAge" placeholder="30" class="input">
+                    </div>
+                    <div class="form-group">
+                        <label>Gender</label>
+                        <select id="uploadGender" class="input">
+                            <option>Male</option>
+                            <option>Female</option>
+                            <option>Other</option>
+                        </select>
+                    </div>
                 </div>
                 <div class="form-row">
                     <div class="form-group">
@@ -136,14 +157,11 @@
             </div>
         </div>
     </div>
-
-    <!-- Access Control -->
-    <div class="section-label" style="margin-top:32px">Access Control</div>
     {% endif %}
-<section class="view active" id="view-provider">
     <div class="section-label">Record Retrieval</div>
 
     <div class="grid grid-2">
+        {# Retrieve form: patient id and record id. #}
         <!-- Retrieve -->
         <div class="card">
             <div class="card-header">
@@ -166,6 +184,7 @@
         </div>
 
         <!-- Display -->
+        {# Where the decrypted record and the integrity badge appear. #}
         <div class="card">
             <div class="card-header">
                 <h2>Decrypted Record</h2>

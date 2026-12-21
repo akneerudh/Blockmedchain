@@ -1,0 +1,59 @@
+# FILE IN ONE LINE: deploys the website to Fly.io from GitHub's servers, when
+# someone presses "Run workflow" on the Actions tab.
+#
+# Needs one repository secret, FLY_API_TOKEN: a Fly deploy token limited to the
+# blockmedchain-cit app. Manual only, so a merge never changes the live site by
+# itself.
+name: Deploy to Fly
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Two deploys must never run at once: there is one machine and one volume.
+concurrency:
+  group: fly-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # The button lets any branch be picked. Only main is allowed to ship.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      # Stop here, with the live site untouched, if a self test fails.
+      - name: Run self tests
+        run: |
+          pip install -r requirements.txt
+          python auth.py
+          python limits.py
+          python config.py
+          python offchain_storage.py
+          for module in access anchors pipeline sensitivity session_keys; do
+            python -m ahe_dha.$module
+          done
+
+      # Pinned to a commit (release 1.6): this step runs beside the deploy token.
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1
+
+      # The image is built on Fly. --ha=false keeps it to one machine, because
+      # two would each run a chain of their own.
+      - name: Deploy
+        run: flyctl deploy --remote-only --ha=false
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+
+      - name: Check the live site
+        run: |
+          curl -fsS --retry 10 --retry-delay 6 --retry-all-errors \
+            https://blockmedchain-cit.fly.dev/api/status

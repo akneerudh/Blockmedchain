@@ -1,3 +1,5 @@
+{# FILE IN ONE LINE: the patient's page: see their details and records, and grant
+   or revoke a provider's access. #}
 {% extends "base.html" %}
 {% set active_page = "patient" %}
 
@@ -10,6 +12,8 @@
 
     <div class="grid grid-2">
         <!-- Register -->
+    {# Their own details, records, permitted providers and password change. Only
+       for patients. #}
     {% if identity and identity.role == "patient" %}
     <div class="card">
         <div class="card-header">
@@ -46,6 +50,7 @@
         </div>
     </div>
 
+    {# Grant or revoke access. These are blockchain transactions. #}
     <div class="card">
         <div class="card-header">
             <h2>Grant or Revoke Provider Access</h2>
@@ -70,8 +75,8 @@
             </div>
         </div>
     </div>
-</section>
     {% else %}
+    {# General information card. #}
     <div class="card">
         <div class="card-header"><h2>Patient dashboard</h2></div>
         <div class="card-body">
@@ -81,4 +86,6 @@
         </div>
     </div>
     {% endif %}
+    </div>
+</section>
 {% endblock %}

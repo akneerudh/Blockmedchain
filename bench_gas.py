@@ -1,3 +1,6 @@
+# FILE IN ONE LINE: measures gas, which is the blockchain's unit of cost, for
+# every contract function. It needs the local test chain running and writes the
+# gas tables used in the paper.
 """
 Gas cost benchmark for the BlockMedChain smart contracts.
 
@@ -40,6 +43,7 @@ That case is now the common one, since switching node software leaves the old
 chain's addresses behind in the artifacts.
 """
 
+# Standard tools.
 import argparse
 import csv
 import hashlib
@@ -49,8 +53,10 @@ import statistics
 import sys
 from pathlib import Path
 
+# web3 is the library that talks to the blockchain.
 from web3 import Web3
 
+# Folders, the chain address and the contract names.
 PROJECT_ROOT = Path(__file__).parent
 BUILD_DIR = PROJECT_ROOT / "build" / "contracts"
 RESULTS_DIR = PROJECT_ROOT / "results"
@@ -59,12 +65,14 @@ RPC_URL = os.environ.get("BLOCKMEDCHAIN_RPC", "http://127.0.0.1:8545")
 
 CONTRACT_NAMES = ("PatientRegistry", "EHRStorage", "AccessControl")
 
+# Exit codes: success, failure, or setup problem.
 #: Exit codes, so a wrapper script can tell a setup problem from a failure.
 EXIT_OK = 0
 EXIT_FAILED = 1
 EXIT_SETUP = 2
 
 
+# Error meaning the chain or contracts are not ready.
 class SetupError(Exception):
     """Raised when the chain or contracts are not ready to benchmark."""
 
@@ -73,6 +81,7 @@ class SetupError(Exception):
 # Chain and contract loading
 # ---------------------------------------------------------------------------
 
+# Connects to the local chain.
 def connect():
     """Connect to the local chain, or explain what to start."""
     w3 = Web3(Web3.HTTPProvider(RPC_URL, request_kwargs={"timeout": 10}))
@@ -87,6 +96,7 @@ def connect():
     return w3
 
 
+# Reads one compiled contract.
 def load_artifact(name):
     """Read a compiled Truffle artifact."""
     path = BUILD_DIR / f"{name}.json"
@@ -98,6 +108,7 @@ def load_artifact(name):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+# Finds an already deployed contract and checks it really exists.
 def deployed_contract(w3, name):
     """
     Load a migrated contract and confirm code actually lives at its address.
@@ -145,6 +156,7 @@ def deployed_contract(w3, name):
     return w3.eth.contract(address=address, abi=artifact["abi"])
 
 
+# Deploys a new copy and reports the gas used.
 def deploy_fresh(w3, name, sender, args=()):
     """
     Deploy a new copy from bytecode and return (contract, gas_used).
@@ -164,6 +176,7 @@ def deploy_fresh(w3, name, sender, args=()):
 # Sample collection
 # ---------------------------------------------------------------------------
 
+# Collects the gas readings.
 class GasLog:
     """Collects gas samples and writes them out."""
 
@@ -204,6 +217,7 @@ class GasLog:
             writer.writerows(self.rows)
         return path
 
+    # Calculates minimum, average, median and maximum for each function.
     def summarise(self):
         """Aggregate per contract and function."""
         grouped = {}
@@ -245,11 +259,13 @@ class GasLog:
 # Benchmark
 # ---------------------------------------------------------------------------
 
+# Turns text into the 32 byte id the contracts expect.
 def _b32(text):
     """Hash a string to bytes32 the same way app.py does."""
     return Web3.solidity_keccak(["string"], [text])
 
 
+# Calls every contract function several times and records the gas.
 def run_benchmark(w3, samples):
     """Drive every state changing function and collect gas."""
     from ahe_dha import classify_record
@@ -272,6 +288,7 @@ def run_benchmark(w3, samples):
     print(f"  samples/op   : {samples}")
     print()
 
+    # Deployment cost of the three contracts.
     # -- deployment ------------------------------------------------------
     print("  measuring deployment gas")
     registry, gas = deploy_fresh(w3, "PatientRegistry", deployer)
@@ -285,6 +302,7 @@ def run_benchmark(w3, samples):
     )
     log.add("AccessControl", "deploy", gas, "fresh deployment")
 
+    # Cost of registering a patient.
     # -- registerPatient -------------------------------------------------
     # Each patient needs its own wallet, so the sample count is capped by the
     # number of accounts the chain offers.
@@ -303,6 +321,7 @@ def run_benchmark(w3, samples):
         log.record_tx(w3, "PatientRegistry", "registerPatient", tx)
         patients.append((patient_id, wallet))
 
+    # Cost of updating patient details.
     # -- updateMetadata --------------------------------------------------
     print("  measuring updateMetadata")
     for i, (patient_id, wallet) in enumerate(patients):
@@ -311,6 +330,8 @@ def run_benchmark(w3, samples):
         ).transact({"from": wallet})
         log.record_tx(w3, "PatientRegistry", "updateMetadata", tx)
 
+    # Cost of uploading a record in each tier. Key finding: it is about the same
+    # for all tiers, because only a 32 byte fingerprint goes on the chain.
     # -- uploadRecord across tiers ---------------------------------------
     # Driven with real AHE-DHA envelopes, so the hash and storage reference
     # match what the app would actually write.
@@ -347,6 +368,8 @@ def run_benchmark(w3, samples):
         ).transact({"from": wallet})
         return tx, envelope, envelope_bytes, storage_ref
 
+    # One practice upload first, because the very first write costs extra and
+    # would distort the comparison.
     # One unrecorded warm-up write. The first upload for a patient pays a
     # cold storage premium for growing their record array from empty, worth
     # roughly 34,000 gas. Left in, it lands entirely on whichever tier
@@ -374,6 +397,7 @@ def run_benchmark(w3, samples):
             )
             upload_index += 1
 
+    # Does a longer file path cost more?
     # -- uploadRecord across storage reference lengths -------------------
     print("  measuring uploadRecord across storage reference lengths")
     for ref_len in (32, 64, 128, 256):
@@ -391,6 +415,7 @@ def run_benchmark(w3, samples):
             )
             upload_index += 1
 
+    # Cost of giving and removing access.
     # -- grantAccess and revokeAccess ------------------------------------
     # Both are onlyPatientOwner, so they must come from the patient's wallet.
     print("  measuring grantAccess and revokeAccess")
@@ -407,6 +432,7 @@ def run_benchmark(w3, samples):
         ).transact({"from": wallet})
         log.record_tx(w3, "AccessControl", "revokeAccess", tx)
 
+    # Cost of publishing the anchor chain's latest value.
     # -- publishAnchorHead -------------------------------------------------
     # AHE-DHA parameter 3. The head attests to the whole chain behind it, so
     # this runs once per anchor interval rather than once per record. The
@@ -426,6 +452,7 @@ def run_benchmark(w3, samples):
             ),
         )
 
+    # Read-only calls are free.
     # -- view functions ---------------------------------------------------
     # Calls cost nothing. Recorded at zero, with the estimate as the note so
     # the comparison against write cost is visible.
@@ -457,6 +484,7 @@ def run_benchmark(w3, samples):
 # Reporting
 # ---------------------------------------------------------------------------
 
+# Prints the results.
 def print_summary(log):
     """Print the aggregate table and the tier comparison."""
     print()
@@ -499,6 +527,7 @@ def print_summary(log):
         print(f"  because only a 32 byte hash reaches the chain.")
 
 
+# Checks the setup, runs the measurements and saves the files.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true",

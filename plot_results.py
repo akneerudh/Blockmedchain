@@ -1,3 +1,5 @@
+# FILE IN ONE LINE: turns the result tables (CSV) into the graphs used in the
+# paper. It only draws; it measures nothing.
 """
 Plot the benchmark CSVs into publication figures.
 
@@ -26,6 +28,7 @@ Usage
     python plot_results.py --format png only PNG, skip PDF
 """
 
+# Standard tools plus matplotlib (graphs) and pandas (tables).
 import argparse
 import sys
 from pathlib import Path
@@ -38,11 +41,13 @@ import matplotlib.pyplot as plt
 import matplotlib.ticker as ticker
 import pandas as pd
 
+# Input and output folders.
 PROJECT_ROOT = Path(__file__).parent
 RESULTS_DIR = PROJECT_ROOT / "results"
 FIGURES_DIR = RESULTS_DIR / "figures"
 
 # ---------------------------------------------------------------------------
+# Colours used in the graphs.
 # Palette
 # ---------------------------------------------------------------------------
 # Ordinal ramp for sensitivity tiers. One hue, light to dark, so the visual
@@ -72,6 +77,7 @@ GRIDLINE = "#e1e0d9"
 BASELINE = "#c3c2b7"
 
 
+# Common look for all graphs.
 def apply_style():
     """Set the recessive chrome once, so every figure matches."""
     plt.rcParams.update({
@@ -105,12 +111,14 @@ def apply_style():
     })
 
 
+# Light grid lines.
 def recessive_grid(ax, axis="y"):
     """Hairline grid behind the marks."""
     ax.grid(axis=axis, color=GRIDLINE, linewidth=0.8, zorder=0)
     ax.set_axisbelow(True)
 
 
+# Saves a graph to file.
 def save(fig, name, formats):
     """Write a figure in every requested format."""
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
@@ -123,6 +131,7 @@ def save(fig, name, formats):
     return written
 
 
+# Reads a result table.
 def read(name):
     """Read a results CSV, or None if the benchmark has not produced it."""
     path = RESULTS_DIR / name
@@ -135,6 +144,7 @@ def read(name):
 # 1. Tier distribution
 # ---------------------------------------------------------------------------
 
+# Graph: records per tier.
 def plot_tier_distribution(formats):
     frame = read("tier_distribution.csv")
     if frame is None:
@@ -176,6 +186,7 @@ def plot_tier_distribution(formats):
 # 2. Score distribution
 # ---------------------------------------------------------------------------
 
+# Graph: spread of sensitivity scores.
 def plot_score_histogram(formats):
     frame = read("score_histogram.csv")
     if frame is None:
@@ -229,6 +240,7 @@ def plot_score_histogram(formats):
 # 3. Component contribution
 # ---------------------------------------------------------------------------
 
+# Graph: contribution of each score part.
 def plot_components(formats):
     frame = read("component_contributions.csv")
     if frame is None:
@@ -262,6 +274,7 @@ def plot_components(formats):
 # 4. RSA cost
 # ---------------------------------------------------------------------------
 
+# Graph: session keys against per-record RSA.
 def plot_rsa_cost(formats):
     frame = read("rsa_cost.csv")
     if frame is None:
@@ -327,6 +340,7 @@ def plot_rsa_cost(formats):
 # 5. Session rotation
 # ---------------------------------------------------------------------------
 
+# Graph: sessions needed.
 def plot_session_rotation(formats):
     frame = read("session_rotation.csv")
     if frame is None:
@@ -366,6 +380,7 @@ def plot_session_rotation(formats):
 # 6. Anchor chain scaling
 # ---------------------------------------------------------------------------
 
+# Graph: hash chain speed as it grows.
 def plot_anchor_scaling(formats):
     frame = read("anchor_scaling.csv").sort_values("records") \
         if read("anchor_scaling.csv") is not None else None
@@ -413,6 +428,7 @@ def plot_anchor_scaling(formats):
 # 7. Access decision matrix
 # ---------------------------------------------------------------------------
 
+# Graph: who can access which tier.
 def plot_access_matrix(formats):
     frame = read("access_matrix.csv")
     if frame is None:
@@ -499,6 +515,7 @@ def plot_access_matrix(formats):
 # 8. Gas costs (only once the chain has been measured)
 # ---------------------------------------------------------------------------
 
+# Graph: gas per contract function.
 def plot_gas(formats):
     frame = read("gas_summary.csv")
     if frame is None:
@@ -526,6 +543,7 @@ def plot_gas(formats):
     return save(fig, "fig8_gas_costs", formats), None
 
 
+# Graph: upload gas by tier.
 def plot_gas_by_tier(formats):
     frame = read("gas_costs.csv")
     if frame is None:
@@ -564,6 +582,7 @@ def plot_gas_by_tier(formats):
 # Main
 # ---------------------------------------------------------------------------
 
+# List of all the graphs.
 FIGURES = [
     ("Tier distribution", plot_tier_distribution),
     ("Score distribution", plot_score_histogram),
@@ -577,6 +596,7 @@ FIGURES = [
 ]
 
 
+# Draws the graphs that were asked for.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--format", choices=("png", "pdf", "both"),

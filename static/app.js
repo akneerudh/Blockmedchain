@@ -1,3 +1,6 @@
+// FILE IN ONE LINE: the code that runs in the browser. It reads the forms, sends
+// requests to the server (app.py) and shows the results. It makes no security
+// decisions; the server makes all of them.
 // ============================================================
 // BlockMedChain -- Frontend Logic
 // ============================================================
@@ -6,14 +9,17 @@
 // and an absolute "http://127.0.0.1:5555" makes the request cross-origin
 // whenever the page is opened as localhost:5555, which drops the cookie and
 // turns every action into a 401.
+// Requests go to the same website the page came from.
 const API = "";
 
+// Values remembered while the page is open.
 // ---- State ----
-let accounts = [];
 let walletAddress = null;
 let identity = null;
 
 // ---- Init ----
+// When a page loads: check who is signed in, check the server, and fill in
+// whatever this page needs.
 document.addEventListener("DOMContentLoaded", async () => {
     await refreshSession();
     await checkConnection();
@@ -50,6 +56,7 @@ document.addEventListener("DOMContentLoaded", async () => {
  * Delegated rather than inline, so it does not add to the onclick handlers
  * that currently force 'unsafe-inline' in the CSP.
  */
+// Show or hide button for the password box.
 document.addEventListener("click", (event) => {
     const toggle = event.target.closest
         ? event.target.closest("#signInPassToggle")
@@ -78,6 +85,7 @@ document.addEventListener("click", (event) => {
 // from the request body, so signing in is not decoration: it is the input
 // to every access decision. See auth.py.
 
+// Asks the server who is signed in.
 async function refreshSession() {
     try {
         const res = await fetch(`${API}/whoami`);
@@ -90,6 +98,7 @@ async function refreshSession() {
     }
 }
 
+// Updates the buttons and labels to match.
 function renderSession(accountNames) {
     // Each block guards its own elements. A single early return here meant
     // the landing page, which has no topbar, also lost its call to action and
@@ -135,6 +144,15 @@ function renderSession(accountNames) {
     }
 }
 
+// Enter in either sign-in box signs in. The form's own submit is switched off.
+document.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    if (!["signInUser", "signInPass"].includes(event.target.id)) return;
+    event.preventDefault();
+    submitSignIn();
+});
+
+// Open and close the sign-in box.
 function openSignIn() {
     const dialog = document.getElementById("signInDialog");
     if (dialog) dialog.showModal();
@@ -145,6 +163,7 @@ function closeSignIn() {
     if (dialog) dialog.close();
 }
 
+// Sends username and password, then goes to the right portal.
 async function submitSignIn() {
     const username = document.getElementById("signInUser").value.trim();
     const password = document.getElementById("signInPass").value;
@@ -186,6 +205,7 @@ async function submitSignIn() {
     }
 }
 
+// Signs out and returns to the front page.
 async function signOut() {
     try {
         await fetch(`${API}/logout`, { method: "POST" });
@@ -207,6 +227,8 @@ async function signOut() {
  * Turn an auth failure into a prompt rather than a silent dead end.
  * Returns true when the caller should stop.
  */
+// If the server says "sign in" or "not allowed for your role", show a clear
+// message.
 function handledAuthFailure(res, data) {
     if (res.status === 401) {
         toast("error", "Sign in required", "Choose a sandbox account to continue.");
@@ -226,6 +248,7 @@ function handledAuthFailure(res, data) {
 
 // Pre-fill the Provider retrieve form when arriving via a
 // "View" link from the Database page (?patient_id=...&record_id=...)
+// Fills the retrieve form when you click "View" on the database page.
 function prefillRetrieveFromQuery() {
     const patientInput = document.getElementById("retrievePatientId");
     const recordInput = document.getElementById("retrieveRecordId");
@@ -243,6 +266,7 @@ function prefillRetrieveFromQuery() {
 // Connection & Accounts
 // ============================================================
 
+// Shows the green or red status dot: is the blockchain connected?
 async function checkConnection() {
     try {
         const res = await fetch(`${API}/api/status`);
@@ -261,10 +285,6 @@ async function checkConnection() {
         if (data.chain_connected && data.contracts_deployed) {
             dot.className = "status-dot connected";
             text.textContent = "Anvil Connected";
-            // Node wallet addresses are only sent to a signed-in caller, so
-            // the account pickers stay empty until then.
-            accounts = data.accounts || [];
-            populateAccountSelects();
         } else if (data.chain_connected) {
             dot.className = "status-dot disconnected";
             text.textContent = "Contracts not deployed";
@@ -281,30 +301,11 @@ async function checkConnection() {
     }
 }
 
-function populateAccountSelects() {
-    const selects = [
-        // Registration and consent no longer take a wallet index. The
-        // server assigns the patient's wallet and reads it back from the
-        // registry, since the contract requires that exact address.
-        "uploadProviderIndex",
-    ];
-    selects.forEach((id) => {
-        const el = document.getElementById(id);
-        if (!el) return;
-        el.innerHTML = "";
-        accounts.forEach((addr, i) => {
-            const opt = document.createElement("option");
-            opt.value = i;
-            opt.textContent = `[${i}] ${addr.slice(0, 8)}...${addr.slice(-6)}`;
-            el.appendChild(opt);
-        });
-    });
-}
-
 // ============================================================
 // MetaMask Wallet
 // ============================================================
 
+// Optional: connect a MetaMask wallet. The demo does not depend on it.
 async function connectWallet() {
     const btn = document.getElementById("walletBtn");
     if (typeof window.ethereum === "undefined") {
@@ -333,6 +334,7 @@ async function connectWallet() {
 // API Calls
 // ============================================================
 
+// REGISTER button: send the new patient's details and show their login.
 async function registerPatient() {
     const patientId = document.getElementById("regPatientId").value.trim();
     const name = document.getElementById("regName").value.trim();
@@ -381,19 +383,21 @@ async function registerPatient() {
     }
 }
 
+// UPLOAD button: collect the medical form and send it. The server does the
+// scoring and encryption.
 async function uploadRecord() {
     const patientId = document.getElementById("uploadPatientId").value.trim();
-    const providerIndex = parseInt(document.getElementById("uploadProviderIndex").value);
+    const name = document.getElementById("uploadName").value.trim();
 
-    if (!patientId) {
-        toast("error", "Validation Error", "Patient ID is required.");
+    if (!patientId || !name) {
+        toast("error", "Validation Error", "Patient ID and name are required.");
         return;
     }
 
     const record = {
-        Name: document.getElementById("regName")?.value || "Unknown",
-        Age: parseInt(document.getElementById("regAge")?.value) || 0,
-        Gender: document.getElementById("regGender")?.value || "Unknown",
+        Name: name,
+        Age: parseInt(document.getElementById("uploadAge").value) || 0,
+        Gender: document.getElementById("uploadGender").value,
         "Blood Type": document.getElementById("uploadBloodType").value,
         "Medical Condition": document.getElementById("uploadCondition").value || "General Checkup",
         "Date of Admission": document.getElementById("uploadAdmission").value || new Date().toISOString().split("T")[0],
@@ -418,7 +422,6 @@ async function uploadRecord() {
             body: JSON.stringify({
                 patient_id: patientId,
                 record,
-                provider_account_index: providerIndex,
             }),
         });
         const data = await res.json();
@@ -431,6 +434,7 @@ async function uploadRecord() {
             `ID: ${data.record_id.slice(0, 12)}... | SS: ${data.sensitivity_score} | Gas: ${data.gas_used.toLocaleString()}`
         );
 
+        // Copy the new record id into the retrieve box.
         // Auto-fill the retrieve fields
         document.getElementById("retrievePatientId").value = patientId;
         document.getElementById("retrieveRecordId").value = data.record_id;
@@ -441,6 +445,7 @@ async function uploadRecord() {
     }
 }
 
+// RETRIEVE button: ask for a record and show it, or show why it was refused.
 async function retrieveRecord() {
     const patientId = document.getElementById("retrievePatientId").value.trim();
     const recordId = document.getElementById("retrieveRecordId").value.trim();
@@ -453,18 +458,32 @@ async function retrieveRecord() {
     const btn = event.target;
     setLoading(btn, true);
 
+    // Clear the last result first, so a failed read never leaves another
+    // record on screen under a "verified" badge.
+    const badgeEl = document.getElementById("integrityBadge");
+    const display = document.getElementById("recordDisplay");
+    badgeEl.innerHTML = "";
+    display.innerHTML = '<div class="empty-state"><p>Retrieve a record to view it here</p></div>';
+
     try {
         const res = await fetch(`${API}/retrieve/${patientId}/${recordId}`);
         const data = await res.json();
         if (handledAuthFailure(res, data)) return;
-        if (!res.ok) throw new Error(data.error);
+        if (!res.ok) {
+            if (data.integrity_verified === false) {
+                badgeEl.innerHTML = '<span class="badge badge-red">Integrity Failed</span>';
+            }
+            throw new Error(refusalReason(data));
+        }
 
+        // Green or red integrity badge.
         // Show integrity badge
-        const badgeEl = document.getElementById("integrityBadge");
         badgeEl.innerHTML = data.integrity_verified
             ? '<span class="badge badge-green">Integrity Verified</span>'
             : '<span class="badge badge-red">Integrity Failed</span>';
 
+        // Show the record as a table. escapeHtml stops a record from running
+        // code in the page.
         // Render record.
         //
         // Both the key and the value are attacker controlled: a record is
@@ -475,7 +494,6 @@ async function retrieveRecord() {
         // which meant it could read and exfiltrate anything that clinician
         // was allowed to read. HttpOnly on the session cookie does not help,
         // because the script runs as the victim and can just call the API.
-        const display = document.getElementById("recordDisplay");
         let html = '<table class="record-table">';
         for (const [key, value] of Object.entries(data.record)) {
             html += `<tr><td>${escapeHtml(key)}</td><td>${escapeHtml(value)}</td></tr>`;
@@ -491,6 +509,20 @@ async function retrieveRecord() {
     }
 }
 
+// Says which of the two gates refused a read: consent or the access score.
+function refusalReason(data) {
+    if (data.consent && !data.consent.granted) {
+        return "The patient has not granted you access.";
+    }
+    const d = data.decision;
+    if (data.error === "access denied" && d) {
+        return `Your access score ${d.weight} is below the ${d.threshold} ` +
+            `needed for a ${d.tier_name} sensitivity record.`;
+    }
+    return data.error;
+}
+
+// GRANT button (patient page).
 async function grantAccess() {
     const patientId = document.getElementById("accessPatientId").value.trim();
     const providerUser = document.getElementById("accessProviderAddr").value.trim();
@@ -524,6 +556,7 @@ async function grantAccess() {
     }
 }
 
+// REVOKE button (patient page).
 async function revokeAccess() {
     const patientId = document.getElementById("accessPatientId").value.trim();
     const providerUser = document.getElementById("accessProviderAddr").value.trim();
@@ -557,6 +590,7 @@ async function revokeAccess() {
     }
 }
 
+// Load the audit trail for a patient.
 async function loadAudit() {
     const patientId = document.getElementById("auditPatientId").value.trim();
     if (!patientId) {
@@ -581,6 +615,7 @@ async function loadAudit() {
 // Database (off-chain data store)
 // ============================================================
 
+// Database page: list stored encrypted files and totals.
 async function loadDatabase() {
     const container = document.getElementById("databaseTable");
     if (!container) return;
@@ -594,7 +629,7 @@ async function loadDatabase() {
         document.getElementById("statPatients").textContent = data.total_patients;
         document.getElementById("statRecords").textContent = data.total_records;
         document.getElementById("statStorage").textContent = formatBytes(data.total_bytes);
-        document.getElementById("statChain").textContent = data.hash_chain_length;
+        document.getElementById("statChain").textContent = data.anchor_chain_length;
 
         if (!data.patients.length) {
             container.innerHTML = `
@@ -659,6 +694,7 @@ async function loadDatabase() {
     }
 }
 
+// Turns a byte count into KB or MB.
 function formatBytes(bytes) {
     if (!bytes) return "0 B";
     const units = ["B", "KB", "MB", "GB"];
@@ -671,6 +707,7 @@ function formatBytes(bytes) {
     return `${val.toFixed(val < 10 && i > 0 ? 1 : 0)} ${units[i]}`;
 }
 
+// Makes text safe to insert into the page.
 function escapeHtml(str) {
     const div = document.createElement("div");
     div.textContent = str ?? "";
@@ -681,6 +718,7 @@ function escapeHtml(str) {
 // Timeline Rendering
 // ============================================================
 
+// Draws the audit events as a timeline.
 function renderTimeline(events) {
     const container = document.getElementById("auditTimeline");
 
@@ -740,6 +778,7 @@ function renderTimeline(events) {
  * Render the login a patient was just given. The password is shown once and
  * cannot be retrieved later, so this stays on screen until dismissed.
  */
+// Shows a new patient's username and password, once.
 function showPatientCredentials(login) {
     const panel = document.getElementById("patientCredentials");
     if (!panel || !login) return;
@@ -777,6 +816,7 @@ function showPatientCredentials(login) {
  * a patient knows their doctor by name, so the form shows names and sends a
  * username the server resolves through the same mapping the read path checks.
  */
+// Fills the "choose a doctor" list.
 async function loadProviders() {
     const select = document.getElementById("accessProviderAddr");
     if (!select) return;
@@ -806,6 +846,7 @@ async function loadProviders() {
  * so there is nothing to display. The change form below is the answer to
  * having lost it.
  */
+// Shows the patient their own details, records and who has access.
 async function loadMyProfile() {
     const grid = document.getElementById("myProfile");
     if (!grid) return;
@@ -874,6 +915,7 @@ async function loadMyProfile() {
 }
 
 /** Replace the generated password with one the patient chooses. */
+// Change password.
 async function changePassword() {
     const current = document.getElementById("pwCurrent").value;
     const next = document.getElementById("pwNew").value;
@@ -913,6 +955,7 @@ async function changePassword() {
 // Toast Notifications
 // ============================================================
 
+// How long pop-up messages stay: errors longer.
 //: How long a notice stays up. Errors get longer, because they carry the
 //: reason something failed and that is the one message worth reading twice.
 const TOAST_MS = 4000;
@@ -934,6 +977,7 @@ const ERROR_TOAST_MS = 9000;
  * layer too, and position: fixed still centres it on the viewport rather than
  * on the dialog.
  */
+// Where error pop-ups are placed so they are always visible.
 function errorToastHost() {
     let host = document.getElementById("toastCentre");
     if (!host) {
@@ -959,6 +1003,7 @@ function errorToastHost() {
  * went unread. Successes stay in the corner: they confirm something the user
  * just did and do not need the middle of the screen.
  */
+// Shows a pop-up message.
 function toast(type, title, message) {
     const isError = type === "error";
     const container = isError
@@ -1016,6 +1061,7 @@ function toast(type, title, message) {
 // Helpers
 // ============================================================
 
+// Puts a button into "Processing..." while waiting.
 function setLoading(btn, loading) {
     if (loading) {
         btn.dataset.originalText = btn.innerHTML;

@@ -1,3 +1,8 @@
+# FILE IN ONE LINE: decides how sensitive a medical record is, as a number from
+# 0 to 1, and from that number picks how strongly it gets encrypted. This is
+# Parameter 1 of AHE-DHA and the input to everything else.
+# Formula: SS = 0.40 x fields filled + 0.30 x how serious the disease is + 0.20
+# x test result + 0.10 x how vulnerable the patient is by age.
 """
 AHE-DHA parameter 1: Data Sensitivity Score (SS).
 
@@ -57,6 +62,8 @@ never silently treated as harmless.
 
 #: Per field contribution to the field score F. Direct identifiers rank
 #: highest, clinical detail next, administrative metadata lowest.
+# How identifying each column is. A name (1.00) points straight at a person, a
+# room number (0.15) hardly does. These 15 numbers add up to 8.10.
 FIELD_WEIGHTS = {
     "Name": 1.00,
     "Medical Condition": 0.95,
@@ -76,6 +83,8 @@ FIELD_WEIGHTS = {
 }
 
 #: Normalisation denominator for F. 8.10 for the weights above.
+# The total of all the weights above, used to turn the field score into a 0 to 1
+# value.
 TOTAL_FIELD_WEIGHT = sum(FIELD_WEIGHTS.values())
 
 # ---------------------------------------------------------------------------
@@ -83,6 +92,7 @@ TOTAL_FIELD_WEIGHT = sum(FIELD_WEIGHTS.values())
 # ---------------------------------------------------------------------------
 
 #: Condition score C. Keys are lowercased for case insensitive lookup.
+# How harmful it would be if each diagnosis leaked. Cancer is worst.
 CONDITION_SCORES = {
     "cancer": 1.00,
     "diabetes": 0.70,
@@ -93,9 +103,13 @@ CONDITION_SCORES = {
 }
 
 #: Score for a condition that is present but not in CONDITION_SCORES.
+# A disease we do not have in the list still gets a middle score. It is never
+# treated as harmless.
 UNKNOWN_CONDITION_SCORE = 0.60
 
 #: Result score R. Keys are lowercased for case insensitive lookup.
+# Same idea for the test result. An abnormal result means something is wrong
+# now, so it is more sensitive.
 RESULT_SCORES = {
     "abnormal": 1.00,
     "inconclusive": 0.60,
@@ -109,6 +123,9 @@ UNKNOWN_RESULT_SCORE = 0.50
 UNKNOWN_VULNERABILITY_SCORE = 0.50
 
 #: Weight of each component in the final sensitivity score.
+# The share each of the four parts has in the final score. They add up to 1.0.
+# Jury note: these values are our own design judgement, they are not learned
+# from data or taken from a standard.
 COMPONENT_WEIGHTS = {
     "F": 0.40,
     "C": 0.30,
@@ -117,6 +134,8 @@ COMPONENT_WEIGHTS = {
 }
 
 #: Values that mark a field as absent, after strip and lower.
+# Text values that really mean "empty", for example the "nan" that pandas writes
+# for a blank CSV cell.
 ABSENT_TOKENS = ("", "nan", "none", "null", "na")
 
 #: Decimal places used for every score reported by this module.
@@ -126,6 +145,7 @@ SCORE_PRECISION = 4
 # Tiers
 # ---------------------------------------------------------------------------
 
+# The three protection levels.
 TIER_LOW = 1
 TIER_MEDIUM = 2
 TIER_HIGH = 3
@@ -137,6 +157,8 @@ TIER_NAMES = {
 }
 
 #: Lower bound of the MEDIUM band.
+# Cut-off points: below 0.35 is LOW, 0.35 up to 0.65 is MEDIUM, 0.65 and above
+# is HIGH.
 TIER_MEDIUM_THRESHOLD = 0.35
 
 #: Lower bound of the HIGH band.
@@ -145,6 +167,11 @@ TIER_HIGH_THRESHOLD = 0.65
 #: Cryptographic policy per tier. anchor_interval is the number of records
 #: between time chained hash anchors, so a HIGH tier record is anchored on
 #: every write while a LOW tier record is anchored once per ten writes.
+# The rule book for each level: which cipher, how long the key is, and how often
+# the hash chain head is published on the blockchain (every 10th, every 5th, or
+# every record).
+# Jury note: "key_wrap" says RSA-4096 for HIGH, but that is only the written
+# policy. The running system creates RSA-2048 keys for everyone.
 TIER_POLICIES = {
     TIER_LOW: {
         "name": "LOW",
@@ -174,6 +201,8 @@ TIER_POLICIES = {
 # Presence helpers
 # ---------------------------------------------------------------------------
 
+# Is this box actually filled in? Returns False for empty values and for
+# placeholders such as "null" or "nan". The number 0 counts as filled.
 def is_present(value):
     """
     Return True if a raw field value counts as populated.
@@ -187,6 +216,8 @@ def is_present(value):
     return str(value).strip().lower() not in ABSENT_TOKENS
 
 
+# Helper: reads one field, trims spaces and lowercases it, so "Cancer " and
+# "cancer" match.
 def _normalised(record, key):
     """Return the lowercased stripped value at key, or None if absent."""
     value = record.get(key)
@@ -195,6 +226,8 @@ def _normalised(record, key):
     return str(value).strip().lower()
 
 
+# Helper: turns the age text into a whole number. Returns None if it is missing
+# or not a number.
 def _parse_age(value):
     """Return age as an int, or None if missing or unparseable."""
     if not is_present(value):
@@ -209,6 +242,11 @@ def _parse_age(value):
 # Components
 # ---------------------------------------------------------------------------
 
+# Part F. Adds up the weights of the columns that are filled and divides by
+# 8.10. A full record gets 1.0. It also returns which fields were present and
+# missing so the score can be explained.
+# Jury note: every record in our Kaggle data is complete, so F is always 1.0
+# there. That is why no record ever reaches LOW.
 def field_score(record):
     """
     Component F. Normalised sum of the weights of the fields present.
@@ -237,6 +275,8 @@ def field_score(record):
     return score, detail
 
 
+# Part C. Looks the diagnosis up in the table. No diagnosis gives 0, an unknown
+# one gives 0.60.
 def condition_score(record):
     """
     Component C. Disclosure harm of the diagnosis.
@@ -261,6 +301,7 @@ def condition_score(record):
     }
 
 
+# Part R. Looks the test result up. Missing gives 0, unknown gives 0.50.
 def result_score(record):
     """
     Component R. Sensitivity of the test outcome.
@@ -284,6 +325,8 @@ def result_score(record):
     }
 
 
+# Part V. Uses age: children 1.00, 75 and above 0.80, 60 to 74 0.60, other
+# adults 0.30, unknown age 0.50.
 def vulnerability_score(record):
     """
     Component V. Age based data subject vulnerability.
@@ -312,6 +355,8 @@ def vulnerability_score(record):
 # Public API
 # ---------------------------------------------------------------------------
 
+# The main function: multiplies each of the four parts by its share, adds them
+# and rounds to 4 decimals.
 def compute_sensitivity_score(record):
     """
     Return the Data Sensitivity Score for one record, rounded to 4 places.
@@ -327,6 +372,7 @@ def compute_sensitivity_score(record):
     return round(total, SCORE_PRECISION)
 
 
+# Turns the score into a level by checking the cut-offs from the top down.
 def map_to_tier(score):
     """Map a sensitivity score to TIER_LOW, TIER_MEDIUM or TIER_HIGH."""
     if score >= TIER_HIGH_THRESHOLD:
@@ -336,6 +382,8 @@ def map_to_tier(score):
     return TIER_LOW
 
 
+# What the rest of the system calls: give it a record, get back score, level and
+# rule book.
 def classify_record(record):
     """
     Classify one record.
@@ -349,6 +397,8 @@ def classify_record(record):
     return score, tier, TIER_POLICIES[tier]
 
 
+# Same result, but with the full working shown: each part, its weight and why it
+# got that value. Useful when someone asks "why is this record HIGH?".
 def explain(record):
     """
     Return a full breakdown of how a record scored.
@@ -395,6 +445,7 @@ def explain(record):
     }
 
 
+# Helper: runs all four parts and returns their values before weighting.
 def _raw_components(record):
     """Return the unweighted F, C, R, V values for a record."""
     return {
@@ -409,6 +460,8 @@ def _raw_components(record):
 # Self test
 # ---------------------------------------------------------------------------
 
+# Test helper: prints one worked example and checks it landed in the expected
+# level.
 def _print_explanation(title, record, expected_tier):
     """Print one explain() result as a readable block for the self test."""
     report = explain(record)
@@ -462,6 +515,9 @@ def _print_explanation(title, record, expected_tier):
     return ok
 
 
+# Built-in test with three made-up patients: a child with cancer (expects HIGH),
+# an adult with arthritis (expects MEDIUM) and an almost empty record (expects
+# LOW).
 def _self_test():
     """Run the three reference records used in the paper methodology."""
     minor_cancer = {
@@ -528,6 +584,7 @@ def _self_test():
     return all(results)
 
 
+# Run this file directly to execute the test.
 if __name__ == "__main__":
     import sys
 

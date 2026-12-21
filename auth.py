@@ -1,3 +1,7 @@
+# FILE IN ONE LINE: sign-in and roles. It decides who you are. access.py then
+# decides what you may read.
+# The important point: your role comes from your account on the server, never
+# from anything the browser sends.
 """
 Sandbox identity and session authentication for the BlockMedChain demo.
 
@@ -41,6 +45,7 @@ module with a real identity provider; nothing here is designed to withstand
 an attacker who can reach the port.
 """
 
+# Tools for password hashing and random values.
 import hashlib
 import json
 import os
@@ -52,10 +57,14 @@ from flask import session, jsonify
 import config
 from ahe_dha.access import CLINICAL_ROLES
 
+# All demo accounts share one password.
 #: Every sandbox account shares one password so the demo stays easy to drive.
 #: Override with BLOCKMEDCHAIN_SANDBOX_PASSWORD before starting the app.
 DEFAULT_SANDBOX_PASSWORD = "sandbox"
 
+# The fixed demo accounts: role, which patient they are (if any) and which
+# privacy law applies. alice is the demo patient, drsmith a doctor, res_m a
+# researcher.
 #: username -> (role, patient_id, regulation)
 #:
 #: patient_id is set only for patient accounts, and is what makes is_owner
@@ -72,6 +81,7 @@ SANDBOX_ACCOUNTS = {
 }
 
 
+# Returns the demo password (can be changed with an environment setting).
 def sandbox_password() -> str:
     """The password every sandbox account accepts."""
     return os.environ.get(
@@ -94,6 +104,7 @@ def sandbox_password() -> str:
 
 #: PBKDF2-HMAC-SHA256 iterations. High enough to be meaningful, low enough that
 #: a login on a shared-cpu Fly machine stays well under a second.
+# How many times a patient password is hashed. More rounds make guessing slower.
 PBKDF2_ROUNDS = 200_000
 
 
@@ -112,6 +123,7 @@ PBKDF2_ROUNDS = 200_000
 # to the number and possession of it is never proved.
 
 #: Shortest and longest run of digits accepted. The upper bound is E.164's.
+# Allowed length of a mobile number.
 MOBILE_MIN_DIGITS = 8
 MOBILE_MAX_DIGITS = 15
 
@@ -119,6 +131,7 @@ MOBILE_MAX_DIGITS = 15
 MOBILE_SEPARATORS = frozenset(" -().")
 
 
+# Cleans a mobile number into one standard form, or rejects it.
 def normalise_mobile(raw):
     """Canonical form of a mobile number, or None when it is unusable.
 
@@ -154,6 +167,7 @@ def normalise_mobile(raw):
     return ("+" if international else "") + digits
 
 
+# Finds which account has a mobile number.
 def account_for_mobile(mobile):
     """The username of the account holding this number, or None.
 
@@ -169,11 +183,13 @@ def account_for_mobile(mobile):
     return None
 
 
+# File where new patient logins are stored.
 def patient_accounts_path():
     """Where generated patient logins are kept."""
     return config.instance_dir() / "patient_accounts.json"
 
 
+# Reads those logins.
 def load_patient_accounts() -> dict:
     """Read the generated accounts, tolerating a missing or corrupt file."""
     path = patient_accounts_path()
@@ -188,6 +204,7 @@ def load_patient_accounts() -> dict:
         return {}
 
 
+# Saves them.
 def save_patient_accounts(accounts: dict) -> None:
     """Write the generated accounts, creating the instance directory."""
     path = patient_accounts_path()
@@ -195,6 +212,8 @@ def save_patient_accounts(accounts: dict) -> None:
     path.write_text(json.dumps(accounts, indent=2), encoding="utf-8")
 
 
+# Scrambles a password with a random salt (PBKDF2). The real password is never
+# saved.
 def _hash_password(password: str, salt: str) -> str:
     """PBKDF2-HMAC-SHA256 of a password against a hex salt."""
     return hashlib.pbkdf2_hmac(
@@ -202,6 +221,7 @@ def _hash_password(password: str, salt: str) -> str:
     ).hex()
 
 
+# Finds the login belonging to a patient.
 def patient_account_for(patient_id: str):
     """The username of the account that owns patient_id, or None.
 
@@ -217,6 +237,8 @@ def patient_account_for(patient_id: str):
     return None
 
 
+# Creates a login for a newly registered patient, with a random 12 character
+# password.
 def create_patient_account(patient_id: str, regulation: str = "HIPAA",
                            mobile=None):
     """Mint a login for a newly registered patient.
@@ -271,6 +293,8 @@ def create_patient_account(patient_id: str, regulation: str = "HIPAA",
         "regulation": regulation,
         "salt": salt,
         "password_hash": _hash_password(password, salt),
+        # The registrar has seen this password, so it has to be replaced.
+        "must_change": True,
     }
     if canonical is not None:
         accounts[patient_id]["mobile"] = canonical
@@ -284,6 +308,7 @@ def create_patient_account(patient_id: str, regulation: str = "HIPAA",
     }
 
 
+# Changes a patient's password.
 def set_patient_password(username: str, new_password: str) -> bool:
     """Replace a generated account's password. False if there is no such account.
 
@@ -302,11 +327,24 @@ def set_patient_password(username: str, new_password: str) -> bool:
     salt = secrets.token_hex(16)
     record["salt"] = salt
     record["password_hash"] = _hash_password(new_password, salt)
+    record["must_change"] = False
     accounts[username] = record
     save_patient_accounts(accounts)
     return True
 
 
+# Is this account still on a password that someone else has seen?
+def needs_new_password(username: str) -> bool:
+    """True for a generated patient account whose password was never replaced.
+
+    Accounts created before this flag existed count as not yet replaced.
+    Fixed demo logins are not generated accounts, so they are never affected.
+    """
+    record = load_patient_accounts().get(username)
+    return record is not None and record.get("must_change", True)
+
+
+# Does this account exist?
 def account_exists(username: str) -> bool:
     """True when the username names a sandbox or a generated account."""
     if username in SANDBOX_ACCOUNTS:
@@ -322,6 +360,7 @@ def account_exists(username: str) -> bool:
 # form is never shown to someone the endpoint will turn away.
 
 #: May register a new patient. Mirrors the /register decorator.
+# Which roles may do what: register, upload, count as staff, view the database.
 REGISTRAR_ROLES = frozenset({"admin", "treating_doctor", "doctor"})
 
 #: May upload a record. Mirrors the /upload decorator.
@@ -342,6 +381,7 @@ STAFF_ROLES = frozenset({
 DATABASE_ROLES = frozenset({"admin", "treating_doctor", "doctor"})
 
 
+# Which page a user lands on after signing in.
 def home_path(role: str) -> str:
     """The dashboard a role should land on after signing in.
 
@@ -352,6 +392,7 @@ def home_path(role: str) -> str:
     return "/patient" if (role or "").lower() == "patient" else "/provider"
 
 
+# CHECK THE PASSWORD. Returns the user's identity, or nothing if wrong.
 def verify_credentials(username, password):
     """Check a sandbox login.
 
@@ -370,6 +411,7 @@ def verify_credentials(username, password):
 
     name = username.strip().lower()
 
+    # Demo accounts compare against the shared password.
     account = SANDBOX_ACCOUNTS.get(name)
     if account is not None:
         if password != sandbox_password():
@@ -384,7 +426,20 @@ def verify_credentials(username, password):
 
     # Generated patient accounts carry their own hashed password rather than
     # the shared sandbox one.
+    # Patient accounts compare hashes. A mobile number may be used instead of
+    # the username.
     accounts = load_patient_accounts()
+
+    # A generated username is the patient id as registered, which may contain
+    # capitals. Take an exact match first, then a case-insensitive one only
+    # when it is unambiguous.
+    typed = username.strip()
+    if typed in accounts:
+        name = typed
+    elif name not in accounts:
+        matches = [key for key in accounts if key.lower() == name]
+        if len(matches) == 1:
+            name = matches[0]
     record = accounts.get(name)
 
     if record is None:
@@ -412,6 +467,8 @@ def verify_credentials(username, password):
     }
 
 
+# Returns the signed-in user from the session cookie, if the account still
+# exists.
 def current_identity():
     """The identity in the active session, or None when not signed in."""
     identity = session.get("identity")
@@ -424,6 +481,7 @@ def current_identity():
     return identity
 
 
+# Guard: must be signed in (error 401 otherwise).
 def login_required(view):
     """Refuse the request with 401 unless a session identity is present."""
 
@@ -439,6 +497,7 @@ def login_required(view):
     return wrapper
 
 
+# Guard: must have one of these roles (error 403 otherwise).
 def roles_required(*allowed):
     """Refuse the request with 403 unless the session role is in allowed."""
     allowed_set = {r.lower() for r in allowed}
@@ -466,14 +525,18 @@ def roles_required(*allowed):
 #: record who asked and whether a declared emergency was stripped, but
 #: evaluate_access is called as evaluate_access(score, **requester) and would
 #: raise on any extra key. policy_kwargs is the boundary between the two.
+# The details the access formula needs.
 POLICY_FIELDS = ("role", "purpose", "regulation", "is_owner", "emergency")
 
 
+# Keeps only those details.
 def policy_kwargs(requester):
     """Reduce a requester to just the fields parameter 4 scores."""
     return {k: requester[k] for k in POLICY_FIELDS if k in requester}
 
 
+# Builds the "who is asking and why" information from the login. "Emergency"
+# only counts for clinical roles.
 def requester_for(identity, patient_id, purpose="treatment", emergency=False):
     """Build the requester that AHE-DHA parameter 4 will score.
 
@@ -483,7 +546,13 @@ def requester_for(identity, patient_id, purpose="treatment", emergency=False):
     """
     role = identity["role"]
     declared_emergency = bool(emergency)
-    effective_emergency = declared_emergency and role.lower() in CLINICAL_ROLES
+    # A patient account is never clinical staff. Without this, one patient could
+    # read another's record just by declaring an emergency.
+    effective_emergency = (
+        declared_emergency
+        and role.lower() in CLINICAL_ROLES
+        and role.lower() != "patient"
+    )
 
     return {
         "role": role,
@@ -500,6 +569,7 @@ def requester_for(identity, patient_id, purpose="treatment", emergency=False):
     }
 
 
+# Built-in test of sign-in, roles, accounts and mobile numbers.
 if __name__ == "__main__":
     results = []
 
@@ -599,6 +669,13 @@ if __name__ == "__main__":
         other = requester_for(good, "patient_001")
         _check("generated account owns its record", own["is_owner"] is True)
         _check("and not anyone else's", other["is_owner"] is False)
+
+        # --- capitals in a patient id -----------------------------------
+        upper = create_patient_account("PAT_Upper")
+        for typed in ("PAT_Upper", "pat_upper"):
+            found = verify_credentials(typed, upper["password"])
+            _check("patient id with capitals signs in as " + typed,
+                   found is not None and found["username"] == "PAT_Upper")
 
         # --- mobile number as a second identifier -----------------------
         _check("separators are dropped",

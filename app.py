@@ -1,3 +1,8 @@
+# FILE IN ONE LINE: the web server. Every button on the website calls a function
+# in this file, which uses AHE-DHA for the security work, the disk for encrypted
+# files and the blockchain for fingerprints and consent.
+# Main actions: sign in, register a patient, upload a record, read a record,
+# grant or revoke access, view the audit trail.
 """
 BlockMedChain -- Flask REST API
 ================================
@@ -26,6 +31,8 @@ Start:
     python app.py
 """
 
+# Standard Python tools: JSON, hashing, environment settings, random numbers and
+# file paths.
 import json
 import hashlib
 import os
@@ -34,11 +41,13 @@ from pathlib import Path
 
 from functools import wraps
 
+# Flask is the web framework. web3 talks to the blockchain.
 from flask import (
     Flask, jsonify, redirect, render_template, request, session,
 )
 from web3 import Web3
 
+# Our own files: settings, contract deployment, usage limits and sign-in.
 import config
 import deploy_contracts
 import limits
@@ -53,6 +62,7 @@ from auth import (
     current_identity,
     home_path,
     login_required,
+    needs_new_password,
     normalise_mobile,
     policy_kwargs,
     requester_for,
@@ -61,6 +71,7 @@ from auth import (
     set_patient_password,
     verify_credentials,
 )
+# The AHE-DHA method from our package.
 from ahe_dha import evaluate_access, explain
 from ahe_dha.pipeline import (
     AccessDeniedError,
@@ -69,6 +80,7 @@ from ahe_dha.pipeline import (
     save_chain,
 )
 
+# RSA key helpers are reused from the earlier prototype file.
 # RSA keypair handling is generic crypto plumbing rather than part of the
 # AHE-DHA contribution, so it still comes from the prototype module.
 from legacy_ahe_dha import (
@@ -78,6 +90,7 @@ from legacy_ahe_dha import (
     load_public_key,
     load_private_key,
 )
+# Functions that save, load and check the encrypted files on disk.
 from offchain_storage import (
     store_record,
     retrieve_record,
@@ -94,12 +107,14 @@ from offchain_storage import (
 # App setup
 # ---------------------------------------------------------------------------
 
+# Create the web application.
 app = Flask(__name__)
 
 PROJECT_ROOT = config.PROJECT_ROOT
 
 # All mutable state lives under one root so a hosted deployment can put it on
 # a volume. Unset, this is the project directory. See config.py.
+# Folder where all changing data lives.
 DATA_ROOT = config.data_root()
 
 # ---------------------------------------------------------------------------
@@ -113,9 +128,11 @@ DATA_ROOT = config.data_root()
 # Signing key for the session cookie. Generated on first run and kept in
 # instance/secret_key so sessions survive a restart. Override in the
 # environment to pin it.
+# Where the secret that signs login cookies is kept.
 _SECRET_PATH = config.instance_dir() / "secret_key"
 
 
+# Loads that secret, creating a random one on first run.
 def _load_secret_key() -> str:
     """Return a stable session signing key, generating one on first run."""
     env_key = os.environ.get("BLOCKMEDCHAIN_SECRET_KEY")
@@ -129,8 +146,11 @@ def _load_secret_key() -> str:
     return generated
 
 
+# True when running on the public server rather than a laptop.
 HOSTED = config.is_hosted()
 
+# Safety settings: reject requests over 2 MB, and protect the login cookie from
+# page scripts and from other websites.
 app.config.update(
     SECRET_KEY=_load_secret_key(),
     # An EHR payload is a small JSON object. Anything past 2 MB is a mistake
@@ -145,6 +165,8 @@ app.config.update(
     SESSION_COOKIE_SECURE=config.cookie_secure(),
 )
 
+# On the hosted server, read the visitor's real address from the hosting
+# platform's headers.
 if HOSTED:
     # The platform terminates TLS and forwards over plain HTTP, so without
     # this Flask sees http:// and the wrong peer address. ProxyFix rewrites
@@ -159,6 +181,18 @@ if HOSTED:
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 
+# Every POST route reads named fields from a JSON object. A list or a bare
+# string used to reach .get() and fail with a 500.
+@app.before_request
+def require_json_object():
+    """Refuse a JSON body that is not an object."""
+    data = request.get_json(silent=True) if request.method == "POST" else None
+    if data is not None and not isinstance(data, dict):
+        return jsonify({"error": "the request body must be a JSON object"}), 400
+
+
+# Adds browser security headers to every reply, for example "do not allow this
+# site inside a frame".
 @app.after_request
 def security_headers(response):
     """Set the headers a browser needs to defend the page.
@@ -205,6 +239,8 @@ def security_headers(response):
     return response
 
 
+# Adds the file's change time to CSS and JavaScript links, so browsers fetch new
+# versions.
 def asset(filename: str) -> str:
     """A /static URL carrying the file's modification time.
 
@@ -226,6 +262,7 @@ def asset(filename: str) -> str:
         return f"/static/{filename}"
 
 
+# Makes the signed-in user and role lists available to every web page.
 @app.context_processor
 def inject_deployment_context():
     """Expose deployment scope and the signed-in identity to every template.
@@ -249,6 +286,7 @@ def inject_deployment_context():
     }
 
 
+# Page guard: visitors who are not signed in are sent to the front page.
 def page_login_required(view):
     """Send a signed-out visitor to the landing page instead of a dashboard.
 
@@ -266,6 +304,7 @@ def page_login_required(view):
     return wrapper
 
 
+# Page guard: only the listed roles may open the page.
 def page_roles_required(*allowed):
     """Restrict a dashboard page to particular roles.
 
@@ -294,6 +333,8 @@ def page_roles_required(*allowed):
     return decorator
 
 
+# Logs the full error for us but sends the user a short message, so internal
+# details are not exposed.
 def safe_error(exc, message, status=400, **extra):
     """Log the real exception, return a generic message to the caller.
 
@@ -307,20 +348,24 @@ def safe_error(exc, message, status=400, **extra):
 
 # Local chain connection. Anvil listens on 8545 by default. Override with
 # BLOCKMEDCHAIN_RPC to point at a different node or port without editing code.
+# Connect to the blockchain. Anvil, our local test chain, listens on port 8545.
 RPC_URL = os.environ.get("BLOCKMEDCHAIN_RPC", "http://127.0.0.1:8545")
 w3 = Web3(Web3.HTTPProvider(RPC_URL))
 
 # Time-chained hash anchors (AHE-DHA parameter 3), loaded from disk so tamper
 # detection survives a restart. An in-memory chain reset on every boot would
 # have nothing to check history against.
+# Load the hash chain from disk (Parameter 3).
 anchor_chain = load_chain(STORAGE_ROOT)
 
 # Session key store (AHE-DHA parameter 2). One live session per patient, each
 # secret RSA-wrapped once and reused across that patient's writes.
+# The session key store (Parameter 2).
 session_store = SessionStore(STORAGE_ROOT)
 
 # Default requester identity for reads that do not state one. The provider
 # portal is the main caller, so a clinical read is the sensible default.
+# Used when a request does not say who is asking or why.
 DEFAULT_REQUESTER = {
     "role": "doctor",
     "purpose": "treatment",
@@ -329,9 +374,13 @@ DEFAULT_REQUESTER = {
 
 # In-memory key store: patient_id -> { "private_key": RSAPrivateKey, "public_key": RSAPublicKey }
 # In production, private keys would be held by the patient, not the server.
+# RSA keys held in memory.
+# Jury note: the server keeps the patients' private keys. This is our biggest
+# limitation. In a real system each patient would hold their own key.
 key_store: dict = {}
 
 # Key files directory
+# Folder where the key files are saved.
 KEYS_DIR = config.keys_dir()
 KEYS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -340,6 +389,8 @@ KEYS_DIR.mkdir(parents=True, exist_ok=True)
 # Contract loading helpers
 # ---------------------------------------------------------------------------
 
+# Connects to one deployed smart contract. It checks that code really exists at
+# the address, because a restarted test chain leaves old addresses behind.
 def load_contract(name: str):
     """Load a deployed contract by name.
 
@@ -409,6 +460,7 @@ def load_contract(name: str):
     )
 
 
+# Connects to all three contracts.
 def load_contracts():
     """Load all three contracts. Returns None for each if not yet deployed."""
     try:
@@ -425,6 +477,7 @@ def load_contracts():
 patient_registry, ehr_storage, access_control = load_contracts()
 
 
+# Stops a request early if the contracts are not available.
 def require_contracts():
     """Ensure contracts are loaded; reload if needed."""
     global patient_registry, ehr_storage, access_control
@@ -434,6 +487,8 @@ def require_contracts():
         raise RuntimeError("Contracts not deployed. Run: npx truffle migrate --network development")
 
 
+# If the blockchain is down, reply with a clear "service unavailable" message
+# instead of crashing.
 @app.errorhandler(RuntimeError)
 def handle_chain_unavailable(exc):
     """Return a clean 503 when the chain or contracts are not available.
@@ -449,6 +504,7 @@ def handle_chain_unavailable(exc):
     }), 503
 
 
+# Reply sent when a storage limit on the hosted demo is reached.
 def quota_refusal(exc):
     """Render a QuotaError as a 429, with the numbers behind the decision."""
     payload = {"error": exc.message}
@@ -457,6 +513,7 @@ def quota_refusal(exc):
     return jsonify(payload), 429
 
 
+# Limits how often one user can call an action, to stop abuse.
 def rate_limited(bucket):
     """Return a 429 response when the caller has exhausted this bucket.
 
@@ -478,6 +535,7 @@ def rate_limited(bucket):
     return None
 
 
+# Counts patients and records for those limits.
 def corpus_counts():
     """Current patient and record totals, for the hosted quotas."""
     patients = list(patient_dirs(STORAGE_ROOT))
@@ -485,11 +543,14 @@ def corpus_counts():
     return len(patients), total
 
 
+# Picks one of the test chain's built-in wallets.
 def get_account(index: int = 0) -> str:
     """Get an unlocked node account by index."""
     return w3.eth.accounts[index]
 
 
+# Gives each staff login its own fixed wallet, so consent can name a particular
+# doctor.
 def provider_wallet_for(username: str):
     """A stable node wallet for a staff account, or None.
 
@@ -518,6 +579,7 @@ def provider_wallet_for(username: str):
     return accounts[index]
 
 
+# Asks the blockchain: has this patient allowed this provider?
 def consent_recorded(patient_id: str, provider_address: str) -> bool:
     """Whether the patient has granted this provider access on-chain."""
     if provider_address is None:
@@ -528,6 +590,8 @@ def consent_recorded(patient_id: str, provider_address: str) -> bool:
     ).call()
 
 
+# Asks the blockchain for the patient's wallet. It is never taken from the
+# browser, so it cannot be faked.
 def registered_wallet(patient_id: str):
     """The wallet PatientRegistry holds for this patient, or None.
 
@@ -556,6 +620,7 @@ def registered_wallet(patient_id: str):
     return wallet if exists else None
 
 
+# Finds an unused wallet for a new patient.
 def next_unlinked_account():
     """First node account not yet linked to a patient, or None.
 
@@ -579,6 +644,8 @@ def next_unlinked_account():
     return None
 
 
+# The blockchain uses 32 byte ids, so text ids are hashed first. Real names are
+# never put on the chain by this.
 def patient_id_to_bytes32(patient_id: str) -> bytes:
     """Convert a string patient ID to bytes32 for the contract."""
     return Web3.solidity_keccak(["string"], [patient_id])
@@ -597,6 +664,7 @@ def hash_to_bytes32(hex_hash: str) -> bytes:
 # Helpers: key management
 # ---------------------------------------------------------------------------
 
+# Loads a patient's RSA keys if they exist. Never creates them.
 def load_existing_keys(patient_id: str):
     """Return an existing keypair, or None. Never creates one.
 
@@ -621,6 +689,7 @@ def load_existing_keys(patient_id: str):
     return key_store[patient_id]
 
 
+# Loads the patient's keys, or generates a new RSA key pair and saves it.
 def get_or_create_keys(patient_id: str):
     """Get existing or generate new RSA key pair for a patient.
 
@@ -649,6 +718,21 @@ def get_or_create_keys(patient_id: str):
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
+
+# SIGN IN. Checks username and password and starts a session.
+# A patient still on the handover password cannot read records or change consent.
+@app.before_request
+def require_own_password():
+    if request.endpoint not in {"retrieve", "grant_access", "revoke_access", "audit_trail"}:
+        return None
+    identity = current_identity()
+    if identity is None or not needs_new_password(identity["username"]):
+        return None
+    return jsonify({
+        "error": "set your own password first, under Change my password on the Patient page",
+        "password_change_required": True,
+    }), 403
+
 
 @app.route("/login", methods=["POST"])
 def login():
@@ -687,6 +771,7 @@ def login():
     })
 
 
+# SIGN OUT.
 @app.route("/logout", methods=["POST"])
 def logout():
     """End the current session."""
@@ -694,6 +779,7 @@ def logout():
     return jsonify({"status": "signed out"})
 
 
+# Tells the web page who is signed in.
 @app.route("/whoami", methods=["GET"])
 def whoami():
     """Report the active identity, so the UI can render the right controls."""
@@ -709,6 +795,8 @@ def whoami():
     })
 
 
+# REGISTER A PATIENT. Only admin and doctors. Creates keys, records the patient
+# on the blockchain and creates their login.
 @app.route("/register", methods=["POST"])
 @roles_required("admin", "treating_doctor", "doctor")
 def register_patient():
@@ -740,6 +828,7 @@ def register_patient():
     account_index = data.get("account_index")
     mobile = data.get("mobile")
 
+    # Check the patient id and mobile number first, before spending any gas.
     if not patient_id:
         return jsonify({"error": "patient_id is required"}), 400
 
@@ -776,8 +865,14 @@ def register_patient():
 
     require_contracts()
 
+    if account_index is not None and not (
+        type(account_index) is int and 0 <= account_index < len(w3.eth.accounts)
+    ):
+        return jsonify({"error": "account_index is not a node account"}), 400
+
     # Registering a patient mints a keypair and a directory, so the corpus
     # quota is checked before anything is written.
+    # Check the demo's patient limit.
     if load_existing_keys(patient_id) is None:
         patient_count, _ = corpus_counts()
         try:
@@ -789,12 +884,15 @@ def register_patient():
     keys = get_or_create_keys(patient_id)
 
     # Prepare on-chain data
+    # Only fingerprints go to the chain: one of the patient id and one of their
+    # details.
     pid_bytes32 = patient_id_to_bytes32(patient_id)
     metadata_hash = Web3.solidity_keccak(["string"], [json.dumps(metadata, sort_keys=True)])
 
     # One patient per wallet is a contract invariant, so the wallet has to be
     # chosen rather than defaulted. An explicit index is still honoured, for
     # the benchmarks and for callers that want a specific account.
+    # Each patient needs their own wallet (a rule inside the contract).
     if account_index is None:
         wallet = next_unlinked_account()
         if wallet is None:
@@ -809,6 +907,7 @@ def register_patient():
     else:
         wallet = get_account(account_index)
 
+    # Send the registration to the blockchain and wait until it is confirmed.
     try:
         tx_hash = patient_registry.functions.registerPatient(
             pid_bytes32, metadata_hash
@@ -828,6 +927,8 @@ def register_patient():
     # The mobile number, when given, becomes a second name for this account so
     # the patient can sign in with an identifier they already know. It was
     # validated above, so create_patient_account cannot raise here.
+    # Create the patient's login. The password is shown only this once; only its
+    # hash is stored.
     account = create_patient_account(patient_id, mobile=mobile)
 
     return jsonify({
@@ -851,6 +952,7 @@ def register_patient():
     }), 201
 
 
+# UPLOAD A RECORD. Only staff. This is the main demo action.
 @app.route("/upload", methods=["POST"])
 @roles_required("admin", "treating_doctor", "doctor", "nurse")
 def upload_record():
@@ -859,9 +961,13 @@ def upload_record():
     Body JSON:
         {
             "patient_id": "patient_001",
-            "record": { ... EHR fields ... },
-            "provider_account_index": 1     // node account index for the provider
+            "record": { ... EHR fields ... }
         }
+
+    The patient must already be registered on-chain, otherwise nobody could
+    ever give consent for the record. The transaction is signed by the wallet
+    of the signed-in staff account, so the audit trail names who uploaded. The
+    caller cannot choose the wallet.
     """
     refusal = rate_limited("write")
     if refusal is not None:
@@ -870,8 +976,8 @@ def upload_record():
     data = request.get_json(silent=True) or {}
     patient_id = data.get("patient_id")
     record = data.get("record")
-    provider_index = data.get("provider_account_index", 1)
 
+    # Check the input.
     if not patient_id or not record:
         return jsonify({"error": "patient_id and record are required"}), 400
     if not isinstance(record, dict):
@@ -879,10 +985,19 @@ def upload_record():
 
     try:
         patient_id = limits.validate_patient_id(patient_id)
+        limits.validate_record_values(record)
     except limits.QuotaError as exc:
         return jsonify({"error": exc.message}), 400
 
+    # Check the blockchain is ready and the limits are not exceeded.
     require_contracts()
+
+    # Refused before any key, file or transaction is created.
+    if registered_wallet(patient_id) is None:
+        return jsonify({
+            "error": "patient is not registered, register them first",
+            "patient_id": patient_id,
+        }), 404
 
     patient_count, total_records = corpus_counts()
     own_records = len(list_patient_records(patient_id))
@@ -898,6 +1013,8 @@ def upload_record():
     # Store off-chain. This runs the full AHE-DHA write path: score and tier
     # from parameter 1, session derived key of the width that tier mandates
     # from parameter 2, then a time-chained anchor from parameter 3.
+    # Run AHE-DHA: score, encrypt, add to the hash chain and save the encrypted
+    # file.
     record_id, file_path, data_hash, envelope = store_record(
         record, patient_id, keys["public_key"], anchor_chain, session_store
     )
@@ -907,15 +1024,18 @@ def upload_record():
     # failed upload would leave an orphaned record and a chain entry that
     # no on-chain transaction backs. The chain is only persisted once the
     # transaction has actually succeeded.
+    # If the blockchain step fails, delete the file and undo the chain entry, so
+    # nothing is left half saved.
     def rollback_offchain():
         discard_record(record_id, patient_id)
         anchor_chain.rollback()
 
+    # Write the fingerprint of the encrypted file to the blockchain.
     try:
         rid_bytes32 = record_id_to_bytes32(record_id)
         pid_bytes32 = patient_id_to_bytes32(patient_id)
         hash_bytes32 = hash_to_bytes32(data_hash)
-        provider_wallet = get_account(provider_index)
+        provider_wallet = provider_wallet_for(current_identity()["username"])
 
         tx_hash = ehr_storage.functions.uploadRecord(
             rid_bytes32, pid_bytes32, hash_bytes32, file_path
@@ -930,6 +1050,7 @@ def upload_record():
             detail="off-chain record and anchor were rolled back",
         )
 
+    # Save the hash chain only after the blockchain accepted the record.
     save_chain(anchor_chain, STORAGE_ROOT)
 
     sensitivity = envelope["sensitivity"]
@@ -944,6 +1065,9 @@ def upload_record():
     # its digest is already on-chain, and per-record integrity checking works
     # without the head. Rolling back a successful write because a secondary
     # publication failed would lose data to protect an optimisation.
+    # If the record's level says so (every 1st, 5th or 10th), publish the chain
+    # head on the blockchain too. A failure here is reported but does not cancel
+    # the upload.
     anchor_publication = {"due": bool(anchor["publish"]), "published": False}
     if anchor["publish"]:
         try:
@@ -961,6 +1085,8 @@ def upload_record():
             app.logger.exception("anchor head publication failed", exc_info=exc)
             anchor_publication["error"] = "publication failed, record is intact"
 
+    # Reply with the score, level, cipher, hashes and gas used. These are the
+    # numbers to show the jury.
     return jsonify({
         "status": "uploaded",
         "record_id": record_id,
@@ -987,6 +1113,9 @@ def upload_record():
     }), 201
 
 
+# READ A RECORD. Two separate gates: the access score (Parameter 4) and the
+# patient's consent on the blockchain. Both must pass, except for the patient
+# reading their own record or a declared emergency.
 @app.route("/retrieve/<patient_id>/<record_id>", methods=["GET"])
 @login_required
 def retrieve(patient_id, record_id):
@@ -1006,6 +1135,7 @@ def retrieve(patient_id, record_id):
     A refused read returns 403 with the full decision, so the caller can see
     both the request weight and the threshold the record demanded.
     """
+    # Rate limit, and check the ids so nobody can sneak a file path into them.
     refusal = rate_limited("read")
     if refusal is not None:
         return refusal
@@ -1026,6 +1156,7 @@ def retrieve(patient_id, record_id):
     if keys is None:
         return jsonify({"error": "Patient not found"}), 404
 
+    # Work out who is asking from the login, not from what the browser claims.
     requester = requester_for(
         current_identity(),
         patient_id,
@@ -1034,6 +1165,7 @@ def retrieve(patient_id, record_id):
     )
 
     # Get on-chain record
+    # Fetch the stored fingerprint from the blockchain.
     rid_bytes32 = record_id_to_bytes32(record_id)
     on_chain = ehr_storage.functions.getRecord(rid_bytes32).call()
     # on_chain = (patientId, dataHash, storageRef, provider, timestamp, exists)
@@ -1043,10 +1175,16 @@ def retrieve(patient_id, record_id):
 
     stored_hash = on_chain[1].hex()
 
+    # Integrity check: does the file on disk still match the blockchain
+    # fingerprint?
+    # Jury note: the result is only reported as true or false. A record that
+    # fails this check is still returned if it decrypts. A change to the
+    # encrypted data itself makes decryption fail with an error.
     # Verify off-chain integrity against on-chain hash
     integrity_ok = verify_integrity(record_id, patient_id, stored_hash)
 
     # Decrypt, gated by parameter 4
+    # Gate 1: the access score, then decrypt.
     try:
         decrypted, actual_hash, decision = retrieve_record(
             record_id, patient_id, keys["private_key"], session_store,
@@ -1062,6 +1200,22 @@ def retrieve(patient_id, record_id):
             "requester": requester,
             "decision": exc.decision,
         }), 403
+    except Exception as exc:
+        # A changed or damaged file fails authenticated decryption, or does not
+        # parse at all. When the fingerprint no longer matches the chain, say
+        # that plainly, since detecting it is the point of parameter 3.
+        app.logger.exception("record could not be decrypted", exc_info=exc)
+        return jsonify({
+            "error": (
+                "record could not be decrypted" if integrity_ok
+                else "tampering detected: the stored file does not match "
+                     "the blockchain"
+            ),
+            "record_id": record_id,
+            "patient_id": patient_id,
+            "integrity_verified": integrity_ok,
+            "on_chain_hash": stored_hash,
+        }), 500 if integrity_ok else 409
 
     # Parameter 4 has granted. Consent is the second, independent gate.
     #
@@ -1075,14 +1229,17 @@ def retrieve(patient_id, record_id):
     # Two cases legitimately bypass consent, and both are recorded:
     #   the data subject, who does not need permission to read their own chart
     #   break-glass, whose whole purpose is access when consent cannot be given
+    # Gate 2: consent. The patient must have granted this particular provider.
     consent = {
         "required": True,
         "granted": False,
         "provider": None,
         "bypass": None,
     }
+    # The patient reading their own record needs no consent.
     if requester["is_owner"]:
         consent.update(required=False, granted=True, bypass="data subject")
+    # In a declared emergency, clinical staff skip consent.
     elif requester["emergency"]:
         # Keyed on the declared emergency, not on decision["override"].
         # override is set only when break-glass had to rescue a weight that
@@ -1092,6 +1249,7 @@ def retrieve(patient_id, record_id):
         # requester["emergency"] is already false for non-clinical roles,
         # so a researcher still cannot declare its way past consent.
         consent.update(required=False, granted=True, bypass="emergency break-glass")
+    # Otherwise ask the blockchain. If it cannot be read, refuse.
     else:
         provider_address = provider_wallet_for(requester["username"])
         consent["provider"] = provider_address
@@ -1119,6 +1277,7 @@ def retrieve(patient_id, record_id):
                 "consent": consent,
             }), 403
 
+    # Send back the record together with the reasons it was allowed.
     return jsonify({
         "status": "retrieved",
         "record_id": record_id,
@@ -1134,6 +1293,7 @@ def retrieve(patient_id, record_id):
     })
 
 
+# Only the patient may change consent for their own records.
 def own_patient_or_403(patient_id):
     """Refuse unless the signed-in patient owns patient_id.
 
@@ -1150,6 +1310,7 @@ def own_patient_or_403(patient_id):
     return None
 
 
+# GRANT ACCESS. The patient allows a provider, recorded on the blockchain.
 @app.route("/grant-access", methods=["POST"])
 @roles_required("patient")
 def grant_access():
@@ -1175,7 +1336,11 @@ def grant_access():
     # A patient should not have to paste a hex address to name their doctor.
     # provider_username resolves through the same deterministic mapping the
     # read path uses, so what is granted is exactly what will be checked.
+    # A doctor can be named by username; we translate it to their wallet.
     provider_username = data.get("provider_username")
+    if not all(value is None or isinstance(value, str)
+               for value in (patient_id, provider_address, provider_username)):
+        return jsonify({"error": "patient and provider must be text"}), 400
     if provider_username and not provider_address:
         provider_address = provider_wallet_for(provider_username.strip().lower())
         if provider_address is None:
@@ -1198,6 +1363,8 @@ def grant_access():
 
     pid_bytes32 = patient_id_to_bytes32(patient_id)
 
+    # The transaction is sent from the patient's own wallet, which the contract
+    # checks.
     # The wallet is a property of the patient, read from the registry. It is
     # never taken from the request: AccessControl checks msg.sender against
     # exactly this address, so a caller-supplied index can only be wrong.
@@ -1225,6 +1392,8 @@ def grant_access():
     })
 
 
+# REVOKE ACCESS. The reverse of grant. The next read by that provider is
+# refused.
 @app.route("/revoke-access", methods=["POST"])
 @roles_required("patient")
 def revoke_access():
@@ -1251,6 +1420,9 @@ def revoke_access():
     # provider_username resolves through the same deterministic mapping the
     # read path uses, so what is granted is exactly what will be checked.
     provider_username = data.get("provider_username")
+    if not all(value is None or isinstance(value, str)
+               for value in (patient_id, provider_address, provider_username)):
+        return jsonify({"error": "patient and provider must be text"}), 400
     if provider_username and not provider_address:
         provider_address = provider_wallet_for(provider_username.strip().lower())
         if provider_address is None:
@@ -1300,6 +1472,10 @@ def revoke_access():
     })
 
 
+# AUDIT TRAIL. Reads the blockchain logs for one patient: registration, uploads,
+# grants and revocations. Patients see only their own.
+# Jury note: reading a record is NOT logged here. Only those four kinds of event
+# are.
 @app.route("/audit/<patient_id>", methods=["GET"])
 @login_required
 def audit_trail(patient_id):
@@ -1322,6 +1498,7 @@ def audit_trail(patient_id):
     pid_bytes32 = patient_id_to_bytes32(patient_id)
     trail = []
 
+    # 1. Registration.
     # 1. Registration events
     reg_filter = patient_registry.events.PatientRegistered.create_filter(
         from_block=0, argument_filters={"patientId": pid_bytes32}
@@ -1336,6 +1513,7 @@ def audit_trail(patient_id):
             "tx_hash": event.transactionHash.hex(),
         })
 
+    # 2. Uploads.
     # 2. Record upload events
     upload_filter = ehr_storage.events.RecordUploaded.create_filter(
         from_block=0, argument_filters={"patientId": pid_bytes32}
@@ -1352,6 +1530,7 @@ def audit_trail(patient_id):
             "tx_hash": event.transactionHash.hex(),
         })
 
+    # 3. Access granted.
     # 3. Access granted events
     grant_filter = access_control.events.AccessGranted.create_filter(
         from_block=0, argument_filters={"patientId": pid_bytes32}
@@ -1365,6 +1544,7 @@ def audit_trail(patient_id):
             "tx_hash": event.transactionHash.hex(),
         })
 
+    # 4. Access revoked.
     # 4. Access revoked events
     revoke_filter = access_control.events.AccessRevoked.create_filter(
         from_block=0, argument_filters={"patientId": pid_bytes32}
@@ -1378,6 +1558,7 @@ def audit_trail(patient_id):
             "tx_hash": event.transactionHash.hex(),
         })
 
+    # Put the events in the order they happened.
     # Sort by block number, then by event order
     trail.sort(key=lambda e: (e["block"], e["timestamp"]))
 
@@ -1392,6 +1573,8 @@ def audit_trail(patient_id):
 # Health / status
 # ---------------------------------------------------------------------------
 
+# The page addresses: front page, patient portal, provider portal, audit,
+# database view and the explanation page.
 @app.route("/", methods=["GET"])
 def index():
     return render_template("landing.html")
@@ -1426,6 +1609,8 @@ def how_it_works_view():
     return render_template("how_it_works.html")
 
 
+# Lists the stored encrypted files for admins. It shows sizes and fingerprints,
+# never medical content.
 @app.route("/api/database", methods=["GET"])
 @roles_required(*DATABASE_ROLES)
 def api_database():
@@ -1450,12 +1635,17 @@ def api_database():
         ):
             file_bytes = record_file.read_bytes()
             stat = record_file.stat()
+            # One damaged file must not hide the rest of the store.
+            try:
+                record_format = json.loads(file_bytes).get("format", "legacy")
+            except (ValueError, AttributeError):
+                record_format = "corrupt"
             records.append({
                 "record_id": record_file.stem,
                 "size_bytes": stat.st_size,
                 "modified": int(stat.st_mtime),
                 "data_hash": sha256_of_bytes(file_bytes),
-                "format": json.loads(file_bytes).get("format", "legacy"),
+                "format": record_format,
             })
 
         total_records += len(records)
@@ -1476,6 +1666,8 @@ def api_database():
     })
 
 
+# Shows the health of the hash chain: is it intact, and does it match the head
+# on the blockchain. Good for the tamper demo.
 @app.route("/api/chain", methods=["GET"])
 @login_required
 def api_chain():
@@ -1490,9 +1682,12 @@ def api_chain():
     records and every remaining link still verifies. Comparing against the
     published head is what detects it.
     """
+    # Check the whole chain for alterations.
     broken_at = anchor_chain.detect_tamper()
     local_head = anchor_chain.head()
 
+    # Compare with the head published on the blockchain, which also catches
+    # deleted records.
     published = {"exists": False}
     if ehr_storage is not None:
         try:
@@ -1519,6 +1714,7 @@ def api_chain():
     # visible to everyone. The per-entry list is not: each entry names the
     # patient it belongs to, so an unfiltered list hands any signed-in patient
     # a roster of everyone else.
+    # Patients see only their own entries.
     identity = current_identity()
     entries = anchor_chain.to_dict()["records"]
     if identity["role"] == "patient":
@@ -1537,6 +1733,8 @@ def api_chain():
     })
 
 
+# Lets you try "would this person be allowed?" for any score, without touching a
+# record.
 @app.route("/api/access-preview", methods=["GET"])
 @login_required
 def api_access_preview():
@@ -1564,6 +1762,8 @@ def api_access_preview():
     return jsonify(decision)
 
 
+# Scores a record without saving it, with the full breakdown. Good for showing
+# how the score works.
 @app.route("/api/sensitivity", methods=["POST"])
 @login_required
 def api_sensitivity():
@@ -1578,6 +1778,8 @@ def api_sensitivity():
     return jsonify(explain(record))
 
 
+# Everything a signed-in patient can see about themselves: profile, records with
+# their protection level, and who has access.
 @app.route("/api/me", methods=["GET"])
 @roles_required("patient")
 def api_me():
@@ -1595,6 +1797,7 @@ def api_me():
     identity = current_identity()
     patient_id = identity["patient_id"]
 
+    # The password cannot be shown because only its hash is stored.
     profile = {
         "patient_id": patient_id,
         "username": identity["username"],
@@ -1614,6 +1817,7 @@ def api_me():
     if patient_id is None:
         return jsonify(profile)
 
+    # Their entry in the blockchain registry.
     # On-chain registry entry.
     if patient_registry is not None:
         try:
@@ -1629,6 +1833,7 @@ def api_me():
         except Exception as exc:
             app.logger.exception("registry lookup failed", exc_info=exc)
 
+    # Their records and how each one was protected.
     # The patient's own records, with the sensitivity that decided how each
     # one was protected. This is the clearest place to show that two records
     # for the same person can be treated differently.
@@ -1654,6 +1859,7 @@ def api_me():
                 "anchor_index": envelope.get("anchor", {}).get("index"),
             })
 
+    # Which providers currently have access.
     # Who this patient has granted access to, resolved back to names.
     if access_control is not None:
         try:
@@ -1663,7 +1869,8 @@ def api_me():
             by_address = {
                 provider_wallet_for(name): name for name in SANDBOX_ACCOUNTS
             }
-            for address in addresses:
+            # The contract lists an address again each time it is re-granted.
+            for address in dict.fromkeys(addresses):
                 if consent_recorded(patient_id, address):
                     profile["granted_providers"].append({
                         "address": address,
@@ -1675,6 +1882,7 @@ def api_me():
     return jsonify(profile)
 
 
+# Lets a patient change their password after typing the current one.
 @app.route("/change-password", methods=["POST"])
 @roles_required("patient")
 def change_password():
@@ -1706,6 +1914,12 @@ def change_password():
     if verify_credentials(identity["username"], current or "") is None:
         return jsonify({"error": "current password is incorrect"}), 403
 
+    # Keeping the same password would leave the registrar knowing it.
+    if new == current:
+        return jsonify({
+            "error": "the new password must be different from the current one",
+        }), 400
+
     if not set_patient_password(identity["username"], new):
         return jsonify({
             "error": "this account's password cannot be changed here",
@@ -1719,6 +1933,7 @@ def change_password():
     })
 
 
+# The list of staff a patient can grant access to.
 @app.route("/api/providers", methods=["GET"])
 @login_required
 def api_providers():
@@ -1741,6 +1956,8 @@ def api_providers():
     return jsonify({"providers": providers})
 
 
+# Health check: is the chain connected, are contracts deployed, is the hash
+# chain intact.
 @app.route("/api/status", methods=["GET"])
 def api_status():
     """Health for the landing page, plus operator detail once signed in.
@@ -1779,6 +1996,7 @@ def api_status():
 # Run
 # ---------------------------------------------------------------------------
 
+# Prints a startup summary and the test logins.
 def print_banner():
     """Report chain, storage and sandbox logins at startup.
 
@@ -1802,6 +2020,7 @@ def print_banner():
     print()
 
 
+# Start the development server on this computer only, port 5555.
 if __name__ == "__main__":
     print_banner()
     print("Werkzeug dev server. For the shipped sandbox use serve.py.\n")

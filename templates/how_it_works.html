@@ -1,3 +1,5 @@
+{# FILE IN ONE LINE: an explanation page for visitors. Text and diagrams only, no
+   logic. #}
 {% extends "base.html" %}
 {% set active_page = "how" %}
 
@@ -7,6 +9,7 @@
 {% block content %}
 <section class="view active" id="view-how">
 
+    {# What the project is. #}
     <!-- ============ System Overview ============ -->
     <div class="section-label">System Overview</div>
 
@@ -44,6 +47,7 @@
         </div>
     </div>
 
+    {# What you need and how to run it. #}
     <!-- ============ Prerequisites ============ -->
     <div class="section-label" style="margin-top:32px">Prerequisites</div>
 
@@ -108,6 +112,7 @@
         </div>
     </div>
 
+    {# The path of a record from upload to reading. #}
     <!-- ============ The Data Journey ============ -->
     <div class="section-label" style="margin-top:32px">What Happens When You Submit The Form</div>
 
@@ -223,6 +228,7 @@
         </div>
     </div>
 
+    {# The four ideas of the AHE-DHA method. #}
     <!-- ============ The Algorithm ============ -->
     <div class="section-label" style="margin-top:32px">The AHE-DHA Algorithm In Brief</div>
 

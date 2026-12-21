@@ -1,3 +1,5 @@
+# FILE IN ONE LINE: the proper way to start the website. It runs the app with
+# Waitress, a production-quality web server.
 """
 Shipped entry point for the BlockMedChain local sandbox.
 
@@ -35,12 +37,16 @@ from app import app, print_banner
 # The launcher redirects stdout to a file or a minimized window, and Python
 # switches to block buffering when stdout is not a terminal. The banner
 # carries the sandbox logins, so it has to appear before the server blocks.
+# Print messages immediately, so the test logins appear before the server starts
+# waiting.
 sys.stdout.reconfigure(line_buffering=True)
 
 HOSTED = config.is_hosted()
 
 # Hosted, the platform's proxy fronts us, so we must bind every interface
 # inside the container and take the port it assigns. Locally, loopback.
+# On a laptop, listen only to this computer on port 5555. On the server, listen
+# publicly on port 8080.
 DEFAULT_HOST = "0.0.0.0" if HOSTED else "127.0.0.1"
 DEFAULT_PORT = "8080" if HOSTED else "5555"
 
@@ -54,11 +60,13 @@ PORT = int(
 
 # One thread per concurrent reader. A single-operator demo never needs many,
 # and each RSA unwrap is short. Hosted, a few more, since visitors overlap.
+# How many requests can be handled at the same time.
 THREADS = int(os.environ.get("BLOCKMEDCHAIN_THREADS", "8" if HOSTED else "4"))
 
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 
 
+# Print the banner and warnings, then start serving.
 def main():
     print_banner()
 
