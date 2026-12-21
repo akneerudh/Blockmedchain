@@ -1,3 +1,5 @@
+// FILE IN ONE LINE: a helper script that generated an early PowerPoint
+// presentation. It is not part of the application.
 const pptxgen = require("pptxgenjs");
 const React = require("react");
 const ReactDOMServer = require("react-dom/server");

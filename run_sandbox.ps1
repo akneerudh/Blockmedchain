@@ -1,3 +1,5 @@
+# FILE IN ONE LINE: run this on Windows to start everything for the demo:
+# blockchain, contracts and website at http://127.0.0.1:5555
 # BlockMedChain local sandbox launcher.
 #
 # Starts Anvil with a persistent state file, deploys the contracts only when
@@ -36,6 +38,7 @@ $Venv      = Join-Path $root "venv\Scripts\python.exe"
 # The persisted user PATH points at D:\foundry\bin, which holds only
 # foundryup. The real binaries land in ~\.foundry\bin. Resolve explicitly
 # rather than depending on whichever PATH the shell inherited.
+# Find the Anvil program.
 function Resolve-Anvil {
     $candidates = @(
         $env:BLOCKMEDCHAIN_ANVIL,
@@ -51,6 +54,7 @@ function Resolve-Anvil {
     throw "anvil not found. Install Foundry, or set BLOCKMEDCHAIN_ANVIL to anvil.exe."
 }
 
+# Is the blockchain already running?
 function Test-RpcUp {
     try {
         $body = '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}'
@@ -63,6 +67,7 @@ function Test-RpcUp {
 }
 
 # --- chain -----------------------------------------------------------------
+# Start the blockchain (-Reset wipes it first).
 if ($Reset -and (Test-Path $StateFile)) {
     Write-Output "Reset: removing $StateFile"
     Remove-Item $StateFile -Force
@@ -105,6 +110,7 @@ if (Test-RpcUp) {
 # address still holds code, and deploys the rest from the compiled bytecode
 # using web3.py. Truffle is only needed to *compile*, not to deploy, so a
 # normal run touches Node not at all.
+# Compile the contracts if needed, then deploy.
 if (-not (Test-Path (Join-Path $root "build\contracts\PatientRegistry.json"))) {
     Write-Output "No compiled artifacts. Compiling with Truffle (needs Node)."
     & (Join-Path $root "node_modules\.bin\truffle.cmd") compile
@@ -120,6 +126,7 @@ if ($ChainOnly) {
     exit 0
 }
 
+# Start the website.
 # --- app -------------------------------------------------------------------
 Write-Output "Starting the sandbox on http://127.0.0.1:5555"
 & $Venv (Join-Path $root "serve.py")

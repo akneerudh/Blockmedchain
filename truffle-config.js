@@ -1,3 +1,5 @@
+// FILE IN ONE LINE: settings for Truffle, the tool that compiles the Solidity
+// contracts: local chain on port 8545 and compiler version 0.8.21.
 /**
  * Use this file to configure your truffle project. It's seeded with some
  * common settings for different networks and features like migrations,

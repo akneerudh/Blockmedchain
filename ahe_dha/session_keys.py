@@ -1,3 +1,10 @@
+# FILE IN ONE LINE: makes the keys that encrypt records. This is Parameter 2 of
+# AHE-DHA.
+# The idea: instead of inventing a key for every record and locking each one
+# with slow RSA, we create one secret per session, lock that once with RSA, and
+# calculate every record key from it with HKDF (a standard key-derivation
+# function). Record keys are never saved anywhere.
+# This is where the 34x to 66x faster reads come from.
 """
 AHE-DHA parameter 2: Session-Based Symmetric Keys (Ks).
 
@@ -57,12 +64,17 @@ import secrets
 import time
 from datetime import datetime, timezone
 
+# Ready-made, trusted building blocks from the Python "cryptography" library. We
+# did not write our own encryption: AES-GCM encrypts, HKDF derives keys,
+# RSA-OAEP locks the secret.
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding as asym_padding
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
+# Import the level rules from the sensitivity file. The second form lets this
+# file also be run on its own.
 try:
     from .sensitivity import TIER_NAMES, TIER_POLICIES
 except ImportError:  # pragma: no cover - direct script execution
@@ -77,6 +89,8 @@ except ImportError:  # pragma: no cover - direct script execution
 
 #: Session secret length in bytes. 32 bytes feeds HKDF at full SHA-256 width
 #: regardless of the derived key width requested.
+# Sizes of the random values: a 32 byte secret, a 16 byte salt, a 12 byte nonce
+# (a number used once per encryption) and a 16 byte session id.
 SECRET_BYTES = 32
 
 #: Per session HKDF salt length in bytes.
@@ -89,6 +103,8 @@ NONCE_BYTES = 12
 SESSION_ID_BYTES = 16
 
 #: Wall clock lifetime of a session, in seconds.
+# A session ends after 15 minutes (900 seconds) or after 1,000 records,
+# whichever comes first.
 DEFAULT_TTL_SECONDS = 900
 
 #: Maximum records a single session will issue keys for before it must rotate.
@@ -96,6 +112,8 @@ DEFAULT_MAX_RECORDS = 1000
 
 #: Version tag committed to in every derivation and authentication binding.
 #: Bumping it invalidates every previously derived key, by design.
+# Version and name tags mixed into every key, so our keys can never clash with
+# keys made for another purpose.
 SCHEME_VERSION = b"v1"
 
 #: Domain separator, so this KDF output cannot collide with any other use of
@@ -103,6 +121,8 @@ SCHEME_VERSION = b"v1"
 SCHEME_LABEL = b"AHE-DHA"
 
 
+# The error types, so the rest of the program can tell apart "session expired"
+# and "wrong session".
 class SessionKeyError(Exception):
     """Base error for session key handling."""
 
@@ -119,6 +139,8 @@ class SessionMismatchError(SessionKeyError):
 # Binding strings
 # ---------------------------------------------------------------------------
 
+# Helper: glues the session id, record id, level and key size into one labelled
+# byte string.
 def _canonical(purpose, session_id, record_id, tier, key_bits=None):
     """
     Build a canonical binding string.
@@ -141,16 +163,22 @@ def _canonical(purpose, session_id, record_id, tier, key_bits=None):
     return b"|".join(parts)
 
 
+# The label fed into key derivation. Change the record id or the level and you
+# get a completely different key.
 def derivation_info(session_id, record_id, tier, key_bits):
     """Return the HKDF info string committing to the full record identity."""
     return _canonical(b"ks", session_id, record_id, tier, key_bits)
 
 
+# A second label that AES-GCM checks while decrypting. If someone moves an
+# encrypted record under another identity, decryption fails.
 def associated_data(session_id, record_id, tier):
     """Return the GCM additional authenticated data for a record."""
     return _canonical(b"aad", session_id, record_id, tier)
 
 
+# Looks up the key length for a level: 128 bits for LOW, 256 for MEDIUM and
+# HIGH.
 def _tier_key_bits(tier):
     """Return the AES key width in bits that the tier policy mandates."""
     if tier not in TIER_POLICIES:
@@ -160,6 +188,7 @@ def _tier_key_bits(tier):
     return TIER_POLICIES[tier]["key_bits"]
 
 
+# Helper: turns a timestamp into readable date-time text.
 def _iso(epoch):
     """Render an epoch timestamp as a UTC ISO 8601 string."""
     return datetime.fromtimestamp(epoch, tz=timezone.utc).isoformat()
@@ -169,6 +198,9 @@ def _iso(epoch):
 # Key derivation
 # ---------------------------------------------------------------------------
 
+# Calculates the key for one record from the session secret, the salt and the
+# label above. Same inputs always give the same key, which is why we do not need
+# to store it.
 def derive_record_key(secret, salt, session_id, record_id, tier):
     """
     Derive the AES key for one record.
@@ -191,6 +223,8 @@ def derive_record_key(secret, salt, session_id, record_id, tier):
 # Session
 # ---------------------------------------------------------------------------
 
+# A Session is the short-lived holder of the secret. It counts how many records
+# it has served and knows when it has expired.
 class Session:
     """
     A short lived key derivation context.
@@ -200,6 +234,8 @@ class Session:
     matter how many records pass through it.
     """
 
+    # Creates a session. Anything not supplied is generated randomly and
+    # securely.
     def __init__(
         self,
         secret=None,
@@ -220,6 +256,8 @@ class Session:
 
     # -- lifecycle ---------------------------------------------------------
 
+    # Small helpers: when the session expires, how much time is left and how
+    # many records are left.
     @property
     def expires_at(self):
         """Epoch timestamp at which the wall clock TTL runs out."""
@@ -235,6 +273,8 @@ class Session:
         """Record budget left before forced rotation, floored at zero."""
         return max(0, self.max_records - self.records_issued)
 
+    # Says why the session is no longer usable (time up or record limit hit), or
+    # None if it is still fine.
     def expiry_reason(self):
         """Return why the session is expired, or None if it is still live."""
         if time.time() >= self.expires_at:
@@ -247,6 +287,7 @@ class Session:
         """True once the TTL has elapsed or the record cap has been hit."""
         return self.expiry_reason() is not None
 
+    # Stops an expired session from creating any new key.
     def _require_live(self):
         reason = self.expiry_reason()
         if reason is not None:
@@ -256,6 +297,8 @@ class Session:
 
     # -- key material ------------------------------------------------------
 
+    # Recalculates a key for an old record. Allowed even after expiry, otherwise
+    # old records could never be read.
     def derive_key(self, record_id, tier):
         """
         Derive the key for a record without counting it against the budget.
@@ -266,6 +309,8 @@ class Session:
             self.secret, self.salt, self.session_id, record_id, tier
         )
 
+    # Creates the key for a NEW record: first checks the session is alive, then
+    # counts it.
     def issue_key(self, record_id, tier):
         """
         Derive the key for a new record and count it against the budget.
@@ -279,6 +324,9 @@ class Session:
 
     # -- record encryption -------------------------------------------------
 
+    # Encrypts one record: get a fresh key, pick a random nonce, run AES-GCM.
+    # Returns an "envelope" holding the ciphertext and the details needed to
+    # open it later. The key is not in the envelope.
     def encrypt(self, record_id, tier, plaintext):
         """
         Encrypt one record under a freshly derived key.
@@ -304,6 +352,8 @@ class Session:
             "ciphertext": ciphertext.hex(),
         }
 
+    # Opens an envelope: checks it belongs to this session, recalculates the
+    # key, decrypts. AES-GCM raises an error if even one byte was changed.
     def decrypt(self, envelope):
         """
         Recover the plaintext of a record written by this session.
@@ -329,6 +379,8 @@ class Session:
 
     # -- reporting ---------------------------------------------------------
 
+    # Returns a safe status summary for screens and logs. It shows only the
+    # sizes of the secret and salt, never their values.
     def describe(self):
         """
         Return a serialisable summary of session state.
@@ -351,6 +403,7 @@ class Session:
             "salt_bytes": len(self.salt),
         }
 
+    # How the session looks when printed while debugging.
     def __repr__(self):
         state = self.expiry_reason() or "live"
         return (
@@ -359,6 +412,7 @@ class Session:
         )
 
 
+# Shortcut to start a fresh session.
 def new_session(ttl_seconds=DEFAULT_TTL_SECONDS, max_records=DEFAULT_MAX_RECORDS):
     """Create a session with fresh random secret, salt and id."""
     return Session(ttl_seconds=ttl_seconds, max_records=max_records)
@@ -368,11 +422,14 @@ def new_session(ttl_seconds=DEFAULT_TTL_SECONDS, max_records=DEFAULT_MAX_RECORDS
 # RSA wrapping of the session secret
 # ---------------------------------------------------------------------------
 
+# Helper: names the RSA key size actually used.
 def _wrap_label(key):
     """Describe an RSA key as the policy table names it."""
     return f"RSA-{key.key_size}-OAEP"
 
 
+# The padding settings for RSA (OAEP with SHA-256), the modern safe way to use
+# RSA.
 def _oaep():
     return asym_padding.OAEP(
         mgf=asym_padding.MGF1(algorithm=hashes.SHA256()),
@@ -381,6 +438,8 @@ def _oaep():
     )
 
 
+# Locks the session secret and salt with the patient's RSA public key. This is
+# the single RSA operation per session.
 def wrap_session(session, public_key):
     """
     Wrap a session's secret and salt under a recipient's RSA public key.
@@ -402,6 +461,8 @@ def wrap_session(session, public_key):
     }
 
 
+# The reverse: with the RSA private key, unlock the secret and rebuild the
+# session.
 def unwrap_session(envelope, private_key):
     """
     Rebuild a Session from a wrapped envelope and the recipient's private key.
@@ -430,6 +491,7 @@ def unwrap_session(envelope, private_key):
 # Self test
 # ---------------------------------------------------------------------------
 
+# Test helper: prints PASS or FAIL for one check.
 def _check(results, label, condition, detail=""):
     """Record and print one assertion."""
     results.append(bool(condition))
@@ -439,6 +501,7 @@ def _check(results, label, condition, detail=""):
     return bool(condition)
 
 
+# Built-in test of this file, in five parts.
 def _self_test():
     """Exercise derivation, binding, rotation, wrapping and cost."""
     from cryptography.hazmat.primitives.asymmetric import rsa
@@ -450,6 +513,8 @@ def _self_test():
           f"max {DEFAULT_MAX_RECORDS} records per session")
     print()
 
+    # Test 1: the same inputs give the same key, and changing the record, level
+    # or session gives a different one. Key lengths match the level.
     # -- 1. derivation ----------------------------------------------------
     print("=" * 68)
     print("1. KEY DERIVATION")
@@ -485,6 +550,8 @@ def _self_test():
         )
     print()
 
+    # Test 2: encrypt then decrypt gives the original back, and any change
+    # (record id, level, one flipped bit, wrong session) is rejected.
     # -- 2. round trip and binding ----------------------------------------
     print("=" * 68)
     print("2. ENCRYPT, DECRYPT AND BINDING")
@@ -528,6 +595,8 @@ def _self_test():
         _check(results, "foreign session is rejected", True, "SessionMismatchError")
     print()
 
+    # Test 3: a session stops at its record or time limit but can still read old
+    # records.
     # -- 3. rotation ------------------------------------------------------
     print("=" * 68)
     print("3. ROTATION")
@@ -555,6 +624,7 @@ def _self_test():
            brief.expiry_reason())
     print()
 
+    # Test 4: lock the secret with RSA, unlock it, and get identical keys.
     # -- 4. wrapping ------------------------------------------------------
     print("=" * 68)
     print("4. RSA WRAP AND UNWRAP")
@@ -573,6 +643,8 @@ def _self_test():
            restored.decrypt(envelope) == plaintext)
     print()
 
+    # Test 5: time 200 records both ways. Old way: one RSA operation per record.
+    # Our way: one per session.
     # -- 5. cost ----------------------------------------------------------
     print("=" * 68)
     print("5. COST VERSUS PER RECORD WRAPPING")
@@ -620,6 +692,7 @@ def _self_test():
     return all(results)
 
 
+# Run this file directly to execute the test.
 if __name__ == "__main__":
     import sys
 

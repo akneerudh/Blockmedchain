@@ -1,3 +1,5 @@
+# FILE IN ONE LINE: protects the public demo from abuse with id checks, storage
+# limits and request rate limits.
 """
 Quotas, identifier validation and rate limiting for the hosted deployment.
 
@@ -33,27 +35,35 @@ bound total damage. A multi-instance deployment would need shared state, and
 this module is where that would go.
 """
 
+import math
 import re
 import threading
 import time
 from collections import defaultdict
+from datetime import date
 
 import config
 
 #: Patient identifiers are used as directory names and as key file stems, so
 #: they are restricted to characters that cannot escape a path or collide
 #: with the framework's own reserved names.
+# Allowed patient ids: 3 to 64 letters, digits, _ or -. This blocks tricks such
+# as "../" in file names.
 PATIENT_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$")
 
 #: Names that would collide with framework state under the storage root.
+# Ids reserved for system folders.
 RESERVED_IDS = frozenset({"_sessions", "instance", "keys"})
 
 #: Hosted quotas. Generous enough that an honest visitor never notices.
+# Maximum patients and records on the public demo.
 MAX_PATIENTS = 200
 MAX_RECORDS_PER_PATIENT = 50
 MAX_TOTAL_RECORDS = 2000
 
 #: Fixed-window rate limits, as (max_events, window_seconds).
+# Maximum requests per time window: 30 writes a minute, 120 reads a minute, 10
+# logins every 5 minutes.
 RATE_LIMITS = {
     "write": (30, 60),      # uploads, registrations, consent changes
     "read": (120, 60),      # retrievals
@@ -61,6 +71,7 @@ RATE_LIMITS = {
 }
 
 
+# Error raised when a limit is hit.
 class QuotaError(Exception):
     """Raised when a request would exceed a hosted quota."""
 
@@ -70,6 +81,7 @@ class QuotaError(Exception):
         self.detail = detail or {}
 
 
+# Checks a patient id is safe to use.
 def validate_patient_id(patient_id):
     """Return the patient id, or raise QuotaError if it is unusable.
 
@@ -92,9 +104,11 @@ def validate_patient_id(patient_id):
 
 #: Record identifiers are generated as uuid4().hex, so they are always 32 hex
 #: characters. Anything else did not come from this system.
+# Record ids are always 32 hexadecimal characters.
 RECORD_ID_PATTERN = re.compile(r"^[0-9a-fA-F]{32}$")
 
 
+# Checks a record id is safe to use.
 def validate_record_id(record_id):
     """Return the record id, or raise QuotaError if it is unusable.
 
@@ -118,6 +132,34 @@ def validate_record_id(record_id):
     return candidate
 
 
+# Refuses new patients when the demo is full.
+def validate_record_values(record):
+    """Raise QuotaError if a typed record field holds an impossible value.
+
+    Only fields that are present are checked. A negative billing amount is
+    allowed, because the source dataset contains them (refunds and
+    adjustments). An empty date means "not set yet".
+    """
+    age = record.get("Age")
+    if age is not None and not (type(age) is int and 0 <= age <= 130):
+        raise QuotaError("Age must be a whole number from 0 to 130")
+
+    amount = record.get("Billing Amount")
+    if amount is not None and not (
+        type(amount) in (int, float) and math.isfinite(amount)
+    ):
+        raise QuotaError("Billing Amount must be a number")
+
+    for field in ("Date of Admission", "Discharge Date"):
+        value = record.get(field)
+        if value in (None, ""):
+            continue
+        try:
+            date.fromisoformat(value)
+        except (TypeError, ValueError):
+            raise QuotaError(field + " must be a date as YYYY-MM-DD") from None
+
+
 def check_new_patient(existing_count):
     """Refuse a new patient once the hosted corpus is full."""
     if not config.is_hosted():
@@ -129,6 +171,7 @@ def check_new_patient(existing_count):
         )
 
 
+# Refuses new records when the limits are reached.
 def check_new_record(patient_record_count, total_record_count):
     """Refuse a new record once either record quota is reached."""
     if not config.is_hosted():
@@ -145,6 +188,7 @@ def check_new_record(patient_record_count, total_record_count):
         )
 
 
+# Counts recent requests per user to enforce the rate limits.
 class RateLimiter:
     """Fixed-window request counter, keyed by bucket and caller."""
 
@@ -153,6 +197,8 @@ class RateLimiter:
         self._hits = defaultdict(list)
         self._lock = threading.Lock()
 
+    # Records one request and returns how long to wait, or 0 if allowed. Only
+    # active on the public server.
     def check(self, bucket, caller, now=None):
         """Record one event. Returns seconds to wait, or 0 when allowed."""
         if not config.is_hosted():
@@ -181,10 +227,12 @@ class RateLimiter:
             self._hits.clear()
 
 
+# One shared counter for the whole program.
 #: Process-wide limiter. One container, one counter.
 limiter = RateLimiter()
 
 
+# Built-in test.
 if __name__ == "__main__":
     import os
 
@@ -229,6 +277,18 @@ if __name__ == "__main__":
     _check("non-string refused", _raises(validate_record_id, None))
     _check("null byte refused",
            _raises(validate_record_id, "a" * 31 + chr(0)))
+
+    # --- record values ---
+    validate_record_values({"Age": 40, "Billing Amount": -12.5,
+                            "Date of Admission": "2024-01-31",
+                            "Discharge Date": ""})
+    _check("ordinary record values pass", True)
+    for label, bad in (("text age", {"Age": "abc"}),
+                       ("negative age", {"Age": -5}),
+                       ("text amount", {"Billing Amount": "lots"}),
+                       ("infinite amount", {"Billing Amount": float("inf")}),
+                       ("bad date", {"Discharge Date": "soon"})):
+        _check(label + " refused", _raises(validate_record_values, bad))
 
     # --- quotas are inert locally ---
     os.environ.pop("BLOCKMEDCHAIN_HOSTED", None)

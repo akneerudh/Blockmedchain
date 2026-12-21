@@ -1,3 +1,5 @@
+// FILE IN ONE LINE: the Truffle tool's version of contract deployment. The app
+// itself uses deploy_contracts.py.
 const PatientRegistry = artifacts.require("PatientRegistry");
 const EHRStorage = artifacts.require("EHRStorage");
 const AccessControl = artifacts.require("AccessControl");

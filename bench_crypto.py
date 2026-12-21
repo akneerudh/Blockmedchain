@@ -1,3 +1,6 @@
+# FILE IN ONE LINE: measures the project's performance without the blockchain:
+# scoring, encryption speed, RSA savings, anchor chain speed and who can access
+# what. It writes the result tables (CSV) used in the paper.
 """
 Offline benchmark suite for AHE-DHA. Needs no blockchain.
 
@@ -49,6 +52,7 @@ Usage
 Outputs land in results/.
 """
 
+# Standard tools for timing, statistics and files.
 import argparse
 import csv
 import json
@@ -59,8 +63,10 @@ import tempfile
 import time
 from pathlib import Path
 
+# RSA key generation for the comparison test.
 from cryptography.hazmat.primitives.asymmetric import rsa
 
+# The project's own AHE-DHA functions that are being measured.
 from ahe_dha import (
     ALPHA,
     BETA,
@@ -81,18 +87,22 @@ from ahe_dha import (
 )
 from ahe_dha.session_keys import unwrap_session
 
+# Where results go and where the Kaggle dataset is.
 PROJECT_ROOT = Path(__file__).parent
 RESULTS_DIR = PROJECT_ROOT / "results"
 DATASET = PROJECT_ROOT / "healthcare_dataset.csv" / "healthcare_dataset.csv"
 
 #: Records used in the timing runs. Scoring always covers the whole corpus,
 #: since that is cheap and the distribution is a headline result.
+# Records used in the timing tests (scoring always uses all of them).
 DEFAULT_SAMPLE = 3000
 
 #: Record counts used for the anchor chain scaling curve.
+# Chain lengths tested.
 ANCHOR_SIZES = (100, 500, 1000, 5000, 10000)
 
 #: Requester profiles for the access matrix. Chosen to span the trust range.
+# The kinds of users tested in the access table.
 REQUESTERS = (
     ("treating_doctor", "treatment", "HIPAA"),
     ("doctor", "treatment", "HIPAA"),
@@ -105,6 +115,7 @@ REQUESTERS = (
 )
 
 
+# Writes a table to a CSV file.
 def write_csv(path, rows, fields):
     """Write rows to CSV, creating the results directory on demand."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -115,6 +126,7 @@ def write_csv(path, rows, fields):
     return path
 
 
+# Reads the dataset.
 def load_dataset(limit=None):
     """Load the Kaggle corpus as a list of plain dicts."""
     import pandas as pd
@@ -128,6 +140,7 @@ def load_dataset(limit=None):
     return frame.to_dict("records")
 
 
+# Prints a section heading.
 def section(title):
     print()
     print("=" * 78)
@@ -139,6 +152,7 @@ def section(title):
 # 1. Tier distribution
 # ---------------------------------------------------------------------------
 
+# TEST 1: score every record and count how many are LOW, MEDIUM and HIGH.
 def bench_tier_distribution(records, written):
     """Score the whole corpus and report the tier split."""
     section("1. TIER DISTRIBUTION OVER THE FULL CORPUS")
@@ -212,6 +226,7 @@ def bench_tier_distribution(records, written):
 # 2. Component contribution
 # ---------------------------------------------------------------------------
 
+# TEST 2: how much each of the four parts adds to the sensitivity score.
 def bench_components(records, written, sample):
     """Mean weighted contribution of each score component."""
     section("2. COMPONENT CONTRIBUTION")
@@ -256,6 +271,7 @@ def bench_components(records, written, sample):
 # 3. Encryption and decryption throughput
 # ---------------------------------------------------------------------------
 
+# TEST 3: time to encrypt and decrypt one record in each tier.
 def bench_crypto_throughput(records, tiers, written, sample):
     """Time encryption and decryption, split by tier."""
     section("3. ENCRYPTION AND DECRYPTION THROUGHPUT BY TIER")
@@ -333,6 +349,8 @@ def bench_crypto_throughput(records, tiers, written, sample):
 # 4. RSA cost, session versus per record
 # ---------------------------------------------------------------------------
 
+# TEST 4: our session-key method against using RSA once for every record. This
+# is the main speed result.
 def bench_rsa_cost(written, counts=(100, 500, 1000)):
     """Compare session based key handling against per record wrapping."""
     section("4. RSA COST, SESSION BASED VERSUS PER RECORD")
@@ -350,6 +368,7 @@ def bench_rsa_cost(written, counts=(100, 500, 1000)):
 
     rows = []
     for n in counts:
+        # Our way: one RSA operation to write, one to read.
         # Session based: one wrap on write, one unwrap on read.
         session = new_session(ttl_seconds=3600, max_records=10**9)
         start = time.perf_counter()
@@ -364,6 +383,7 @@ def bench_rsa_cost(written, counts=(100, 500, 1000)):
             restored.decrypt(item)
         session_read = time.perf_counter() - start
 
+        # The naive way: an RSA operation for every single record.
         # Per record: one wrap and one unwrap for every record.
         start = time.perf_counter()
         naive = []
@@ -423,6 +443,7 @@ def bench_rsa_cost(written, counts=(100, 500, 1000)):
 # 5. Session rotation over the corpus
 # ---------------------------------------------------------------------------
 
+# TEST 5: how many sessions the whole dataset needs for different session sizes.
 def bench_rotation(total_records, written):
     """How many sessions and RSA operations the whole corpus costs."""
     section("5. SESSION ROTATION OVER THE FULL CORPUS")
@@ -462,6 +483,7 @@ def bench_rotation(total_records, written):
 # 6. Anchor chain scaling
 # ---------------------------------------------------------------------------
 
+# TEST 6: time to build and check hash chains of growing length.
 def bench_anchor_scaling(written, sizes=ANCHOR_SIZES):
     """Build and verify time against chain length."""
     section("6. ANCHOR CHAIN SCALING")
@@ -508,6 +530,7 @@ def bench_anchor_scaling(written, sizes=ANCHOR_SIZES):
 # 7. Access decision matrix over the real corpus
 # ---------------------------------------------------------------------------
 
+# TEST 7: for each user type, what share of records they are allowed to read.
 def bench_access_matrix(scores, tiers, written):
     """Share of the real corpus each requester profile can reach."""
     section("7. ACCESS DECISION MATRIX OVER THE REAL CORPUS")
@@ -573,6 +596,7 @@ def bench_access_matrix(scores, tiers, written):
 # Main
 # ---------------------------------------------------------------------------
 
+# Runs all the tests and lists the files written.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sample", type=int, default=DEFAULT_SAMPLE,

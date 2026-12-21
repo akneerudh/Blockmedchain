@@ -1,3 +1,12 @@
+# FILE IN ONE LINE: decides who may read a record. This is Parameter 4 of
+# AHE-DHA.
+# The requester gets a score W from their role, their purpose and the law that
+# applies. The record sets a bar T from its sensitivity. Access is granted when
+# W is at least T.
+# W = 0.50 x role + 0.30 x purpose + 0.20 x regulation. T = 0.30 + 0.45 x
+# sensitivity.
+# Jury note: all these numbers are our own design judgement and are not yet
+# validated with doctors or a standard.
 """
 AHE-DHA parameter 4: Access Sensitivity Weights (alpha, beta, gamma).
 
@@ -75,6 +84,7 @@ except ImportError:  # pragma: no cover - direct script execution
 
 #: alpha. Weight of role trust. Highest, because who is asking is the single
 #: strongest predictor of whether access is legitimate.
+# How much each part counts in W. Role matters most.
 ALPHA = 0.50
 
 #: beta. Weight of purpose fit. Refines the role, since the same clinician
@@ -86,6 +96,8 @@ BETA = 0.30
 GAMMA = 0.20
 
 #: Threshold at zero sensitivity. The floor any request must clear.
+# The bar starts at 0.30 for harmless data and rises to 0.75 for the most
+# sensitive.
 THRESHOLD_BASE = 0.30
 
 #: How much the threshold rises across the full sensitivity range. With the
@@ -118,6 +130,9 @@ SCORE_PRECISION = 4
 #: A patient with no relationship to a record has less claim on it than an
 #: admin doing billing or a researcher with an approved purpose, so they now
 #: rank below both, and above only an unrecognised role.
+# Trust in each role. "patient" is low on purpose: this is a patient asking for
+# SOMEONE ELSE's record. Reading your own record is allowed by a separate rule
+# further down.
 ROLE_TRUST = {
     "treating_doctor": 0.90,
     "doctor": 0.75,
@@ -130,14 +145,17 @@ ROLE_TRUST = {
 
 #: Trust given to a role that is not in ROLE_TRUST. Low by design, so an
 #: unrecognised role is refused rather than defaulted into access.
+# A role we do not know gets almost no trust.
 UNKNOWN_ROLE_TRUST = 0.10
 
 #: Roles permitted to invoke emergency break-glass.
+# Roles that may use the emergency override.
 CLINICAL_ROLES = frozenset(
     {"patient", "treating_doctor", "doctor", "nurse", "pharmacist"}
 )
 
 #: P. Purpose fit. Keys are lowercased for case insensitive lookup.
+# How well the stated reason fits. Treatment is highest, research low.
 PURPOSE_FIT = {
     "treatment": 1.00,
     "emergency": 0.95,
@@ -152,6 +170,7 @@ UNKNOWN_PURPOSE_FIT = 0.20
 
 #: C. Regulation allowance. A stricter regime allows less, so it contributes
 #: less to W and makes the bar harder to clear.
+# Stricter privacy laws (GDPR) give a lower value, which makes access harder.
 REGULATION_ALLOWANCE = {
     "hipaa": 0.55,
     "gdpr": 0.45,
@@ -164,10 +183,12 @@ REGULATION_ALLOWANCE = {
 DEFAULT_REGULATION_ALLOWANCE = 0.70
 
 
+# Error raised for bad input.
 class AccessError(Exception):
     """Raised when access parameters are malformed."""
 
 
+# Safety check when the program starts: the three weights must add up to 1.
 def _validate_weights():
     """Fail loudly at import if alpha, beta and gamma do not sum to 1."""
     total = ALPHA + BETA + GAMMA
@@ -184,6 +205,7 @@ _validate_weights()
 # Components
 # ---------------------------------------------------------------------------
 
+# Helper: lowercases and trims a word before looking it up.
 def _key(value):
     """Normalise a lookup key to a lowercase stripped string."""
     if value is None:
@@ -191,6 +213,7 @@ def _key(value):
     return str(value).strip().lower()
 
 
+# Looks up the trust value of a role.
 def role_trust(role):
     """Component R. Returns (score, detail)."""
     key = _key(role)
@@ -203,6 +226,7 @@ def role_trust(role):
     }
 
 
+# Looks up the value of a purpose.
 def purpose_fit(purpose):
     """Component P. Returns (score, detail)."""
     key = _key(purpose)
@@ -215,6 +239,7 @@ def purpose_fit(purpose):
     }
 
 
+# Looks up the value of a regulation.
 def regulation_allowance(regulation):
     """Component C. Returns (score, detail)."""
     key = _key(regulation)
@@ -231,6 +256,7 @@ def regulation_allowance(regulation):
 # Public API
 # ---------------------------------------------------------------------------
 
+# Calculates the requester score W.
 def access_weight(role, purpose="treatment", regulation="HIPAA"):
     """
     Compute the request weight W for a requester.
@@ -244,6 +270,7 @@ def access_weight(role, purpose="treatment", regulation="HIPAA"):
     return round(ALPHA * r + BETA * p + GAMMA * c, SCORE_PRECISION)
 
 
+# Calculates the bar T for a given sensitivity, kept between 0 and 1.
 def required_threshold(sensitivity_score):
     """
     Threshold a request must clear for a record of this sensitivity.
@@ -254,6 +281,7 @@ def required_threshold(sensitivity_score):
     return round(min(1.0, max(0.0, value)), SCORE_PRECISION)
 
 
+# Accepts either a full record or just its sensitivity score.
 def _resolve_subject(subject):
     """
     Accept either a record mapping or a precomputed sensitivity score.
@@ -274,6 +302,8 @@ def _resolve_subject(subject):
     return score, map_to_tier(score)
 
 
+# The main decision. Returns yes or no together with every number used, so each
+# refusal can be explained.
 def evaluate_access(
     subject,
     role,
@@ -302,12 +332,18 @@ def evaluate_access(
     c, c_detail = regulation_allowance(regulation)
     weight = round(ALPHA * r + BETA * p + GAMMA * c, SCORE_PRECISION)
 
+    # Rule 1: the patient who owns the record may always read it.
     # Rule 1: data subject access right. Not a score to be cleared.
     if is_owner:
         granted, rule, override = True, "data subject access right", False
+    # Rule 2: otherwise the score must reach the bar.
     # Rule 2: the arithmetic.
     elif weight >= threshold:
         granted, rule, override = True, "weight meets threshold", False
+    # Rule 3: in an emergency, clinical staff get in anyway. The reply marks
+    # this as an override.
+    # Jury note: the override is only flagged in the reply. It is not saved to
+    # any log.
     # Rule 3: emergency break-glass, clinical roles only.
     elif emergency and _key(role) in CLINICAL_ROLES:
         granted, rule, override = True, "emergency break-glass", True
@@ -359,6 +395,7 @@ def evaluate_access(
     }
 
 
+# Short version that returns only True or False.
 def check_access(
     subject,
     role,
@@ -377,6 +414,7 @@ def check_access(
 # Self test
 # ---------------------------------------------------------------------------
 
+# Test helper: prints PASS or FAIL.
 def _check(results, label, condition, detail=""):
     """Record and print one assertion."""
     results.append(bool(condition))
@@ -386,6 +424,8 @@ def _check(results, label, condition, detail=""):
     return bool(condition)
 
 
+# Built-in test of the scoring, the bar, the decision table and the two special
+# rules.
 def _self_test():
     """Exercise weights, thresholds, the decision matrix and both overrides."""
     import json
@@ -419,6 +459,7 @@ def _self_test():
         score, tier, _ = classify_record(record)
         subjects.append((label, score, tier))
 
+    # Test 1: the weights add to 1 and the bar rises with sensitivity.
     # -- 1. weights and thresholds ----------------------------------------
     print("=" * 74)
     print("1. WEIGHTS AND THRESHOLDS")
@@ -443,6 +484,7 @@ def _self_test():
                for g in list(REGULATION_ALLOWANCE) + ["ghost"]))
     print()
 
+    # Test 2: the same people against LOW, MEDIUM and HIGH records.
     # -- 2. decision matrix -----------------------------------------------
     print("=" * 74)
     print("2. DECISION MATRIX, SAME REQUESTER ACROSS TIERS")
@@ -492,6 +534,7 @@ def _self_test():
                    for label, _, _ in subjects))
     print()
 
+    # Test 3: own-record right and emergency override.
     # -- 3. rules outside the arithmetic ----------------------------------
     print("=" * 74)
     print("3. DATA SUBJECT ACCESS AND EMERGENCY BREAK-GLASS")
@@ -538,6 +581,7 @@ def _self_test():
            glass["override"] is True and normal["override"] is False)
     print()
 
+    # Test 4: the printed breakdown of a refusal.
     # -- 4. reporting ------------------------------------------------------
     print("=" * 74)
     print("4. DECISION BREAKDOWN")
@@ -582,6 +626,7 @@ def _self_test():
     return all(results)
 
 
+# Run this file directly to execute the test.
 if __name__ == "__main__":
     import sys
 

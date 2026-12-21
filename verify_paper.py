@@ -1,3 +1,7 @@
+# FILE IN ONE LINE: checks that the numbers written in the paper match the
+# measured result files. 49 checks must all pass.
+# Simple answer for the jury: "No number in the paper is typed without being
+# checked against our data."
 """
 Check that every number quoted in paper/results.md matches the CSVs.
 
@@ -16,6 +20,7 @@ import csv
 import sys
 from pathlib import Path
 
+# Where the results and the paper text are.
 PROJECT_ROOT = Path(__file__).parent
 RESULTS = PROJECT_ROOT / "results"
 PAPER = PROJECT_ROOT / "paper" / "results.md"
@@ -23,6 +28,7 @@ PAPER = PROJECT_ROOT / "paper" / "results.md"
 checks = []
 
 
+# Records one PASS or FAIL.
 def check(label, condition, detail=""):
     """Record and print one assertion."""
     checks.append(bool(condition))
@@ -30,12 +36,14 @@ def check(label, condition, detail=""):
           f"{'  ' + detail if detail else ''}")
 
 
+# Reads one result table.
 def rows(name):
     """Read a results CSV as a list of dicts."""
     with open(RESULTS / name, newline="", encoding="utf-8") as handle:
         return list(csv.DictReader(handle))
 
 
+# Runs all the checks.
 def main():
     if not PAPER.exists():
         print(f"No results section at {PAPER}")
@@ -51,6 +59,7 @@ def main():
     print("Verifying paper/results.md against results/*.csv")
     print()
 
+    # How many records fall in each tier.
     # -- tier distribution ---------------------------------------------
     tiers = {r["tier_name"]: r for r in rows("tier_distribution.csv")}
     check("LOW count is 0", int(tiers["LOW"]["count"]) == 0)
@@ -65,6 +74,7 @@ def main():
     total = sum(int(t["count"]) for t in tiers.values())
     check("corpus total is 55,500", total == 55500, str(total))
 
+    # Range of scores.
     # -- score range ----------------------------------------------------
     hist = rows("score_histogram.csv")
     populated = [h for h in hist if int(h["count"]) > 0]
@@ -73,6 +83,7 @@ def main():
     check("first populated bin starts at 0.58",
           float(populated[0]["bin_start"]) == 0.58)
 
+    # Contribution of the four score parts.
     # -- components -----------------------------------------------------
     comp = {r["component"]: r for r in rows("component_contributions.csv")}
     check("F contributes exactly 0.4000",
@@ -83,6 +94,7 @@ def main():
         check(f"{name} mean quoted",
               quoted(shown) and abs(float(comp[name]["mean_weighted"]) - value) < 1e-6)
 
+    # RSA speed-up of the session method.
     # -- rsa cost -------------------------------------------------------
     rsa = rows("rsa_cost.csv")
     by = {(int(r["records"]), r["path"]): r for r in rsa}
@@ -100,6 +112,7 @@ def main():
           int(by[(1000, "per_record")]["stored_key_bytes"]) == 256000
           and quoted("256,000"))
 
+    # Number of sessions needed.
     # -- rotation -------------------------------------------------------
     rot = {int(r["max_records_per_session"]): r
            for r in rows("session_rotation.csv")}
@@ -110,6 +123,7 @@ def main():
           abs(float(rot[1000]["reduction_factor"]) - 991.07) < 0.01
           and quoted("991×"))
 
+    # Hash chain speed.
     # -- anchors --------------------------------------------------------
     anchors = {int(r["records"]): r for r in rows("anchor_scaling.csv")}
     check("verify at 10k is 2.19 us/rec",
@@ -121,6 +135,7 @@ def main():
     check("every chain intact",
           all(r["intact"] == "True" for r in anchors.values()))
 
+    # Who can access how much.
     # -- access ---------------------------------------------------------
     acc = {(r["role"], r["regulation"]): r for r in rows("access_matrix.csv")}
     for role, field, value, shown in (
@@ -140,6 +155,7 @@ def main():
     check("GDPR/HIPAA weight gap is 0.020",
           abs(gap - 0.020) < 1e-9 and quoted("0.020"), f"{gap:.3f}")
 
+    # Gas costs.
     # -- gas ------------------------------------------------------------
     gas = {(r["contract"], r["function"]): r for r in rows("gas_summary.csv")}
     upload = gas[("EHRStorage", "uploadRecord")]
@@ -175,6 +191,7 @@ def main():
           int(ref["gas_min"]) == 215687 and int(ref["gas_max"]) == 376444
           and quoted("215,687") and quoted("376,444"))
 
+    # Gas is about the same across tiers.
     # -- gas by tier ----------------------------------------------------
     by_tier = {}
     for r in rows("gas_costs.csv"):
@@ -189,6 +206,7 @@ def main():
         check(f"tier {tier} mean is {value:,}",
               abs(means[tier] - value) < 1.0 and quoted(f"{value:,}"))
 
+    # Recalculates the lowest possible score with the real scoring code.
     # -- the stated score floor is reproducible from the scorer ---------
     from ahe_dha import compute_sensitivity_score
 

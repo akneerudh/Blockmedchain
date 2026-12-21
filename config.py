@@ -1,3 +1,5 @@
+# FILE IN ONE LINE: decides where the program keeps its changing data (records,
+# keys, secrets) and whether it is running on a laptop or on the public server.
 """
 Where BlockMedChain keeps its mutable state.
 
@@ -38,10 +40,13 @@ so a path can be resolved without a side effect.
 import os
 from pathlib import Path
 
+# The folder holding the source code.
 #: The project directory. Code lives here; state does not have to.
 PROJECT_ROOT = Path(__file__).parent
 
 
+# Main data folder. The server can point it at a separate disk with an
+# environment setting.
 def data_root() -> Path:
     """The root under which all mutable state is kept.
 
@@ -51,26 +56,31 @@ def data_root() -> Path:
     return Path(override) if override else PROJECT_ROOT
 
 
+# Folder for encrypted records.
 def storage_root() -> Path:
     """Encrypted off-chain records, plus framework session state."""
     return data_root() / "offchain_data"
 
 
+# Folder for RSA keys.
 def keys_dir() -> Path:
     """RSA keypairs. One pair per patient id."""
     return data_root() / "keys"
 
 
+# Folder for the cookie signing secret.
 def instance_dir() -> Path:
     """Secrets generated at runtime, currently the session signing key."""
     return data_root() / "instance"
 
 
+# File where the test blockchain saves its state.
 def chain_state_file() -> Path:
     """Anvil's persisted state, so a restart keeps the deployment."""
     return data_root() / "anvil_state.json"
 
 
+# Whether cookies should travel only over HTTPS. Yes on the public server.
 def cookie_secure() -> bool:
     """Whether the session cookie should carry the Secure attribute.
 
@@ -96,6 +106,7 @@ def cookie_secure() -> bool:
     return is_hosted()
 
 
+# True on the public server.
 def is_hosted() -> bool:
     """True when the app is running as a public deployment.
 
@@ -106,6 +117,7 @@ def is_hosted() -> bool:
     return os.environ.get("BLOCKMEDCHAIN_HOSTED", "").lower() in ("1", "true", "yes")
 
 
+# Built-in test of these settings.
 if __name__ == "__main__":
     results = []
 

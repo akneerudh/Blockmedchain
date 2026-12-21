@@ -1,3 +1,7 @@
+# FILE IN ONE LINE: tamper detection. This is Parameter 3 of AHE-DHA.
+# Every record gets a fingerprint (anchor) calculated from its own data PLUS the
+# previous anchor, like links in a chain. Change any old record and every link
+# from that point stops matching.
 """
 AHE-DHA parameter 3: Time-Chained Hash Anchors (THA).
 
@@ -41,6 +45,8 @@ than only reporting that damage exists. Both catch an altered ciphertext_hash,
 timestamp, patient_id, stored anchor or stored previous anchor.
 """
 
+# SHA-256 turns any data into a 32 byte fingerprint. A tiny change in the data
+# gives a completely different fingerprint.
 import hashlib
 
 try:
@@ -52,13 +58,16 @@ except ImportError:  # pragma: no cover - direct script execution
 
 #: Width of a SHA-256 digest in bytes. Anchors and ciphertext hashes are both
 #: this size.
+# Every fingerprint is 32 bytes long.
 ANCHOR_SIZE = 32
 
 #: H(-1). The chain starts here, so an empty chain still has a well defined
 #: head that can be written on-chain.
+# The starting point of the chain: 32 zero bytes, used before the first record.
 GENESIS_ANCHOR = b"\x00" * ANCHOR_SIZE
 
 
+# Error raised for bad anchor data.
 class AnchorError(Exception):
     """Raised when anchor input is malformed or a chain fails to load."""
 
@@ -67,6 +76,8 @@ class AnchorError(Exception):
 # Anchor computation
 # ---------------------------------------------------------------------------
 
+# The core formula: new anchor = SHA-256 of (previous anchor + encrypted record
+# fingerprint + time + patient id).
 def compute_anchor(previous_anchor, ciphertext_hash, timestamp, patient_id):
     """
     Compute one anchor.
@@ -95,6 +106,8 @@ def compute_anchor(previous_anchor, ciphertext_hash, timestamp, patient_id):
     return digest.digest()
 
 
+# Fingerprint of the encrypted record. We fingerprint the encrypted form, so
+# checking never needs the plain medical data.
 def ciphertext_digest(ciphertext):
     """
     Convenience helper. SHA-256 of stored ciphertext, as 32 raw bytes.
@@ -105,6 +118,9 @@ def ciphertext_digest(ciphertext):
     return hashlib.sha256(ciphertext).digest()
 
 
+# Decides whether this record's anchor should go to the blockchain: every 1st,
+# 5th or 10th record depending on its level. Writing to a blockchain costs gas,
+# so less sensitive data is published less often.
 def should_anchor(record_index, tier_policy):
     """
     Decide whether a record at record_index triggers an on-chain anchor write.
@@ -123,6 +139,7 @@ def should_anchor(record_index, tier_policy):
 # Chain
 # ---------------------------------------------------------------------------
 
+# The chain itself: an ordered list of entries that is only ever added to.
 class AnchorChain:
     """
     An append-only chain of time-chained hash anchors.
@@ -132,12 +149,14 @@ class AnchorChain:
     a restart as plain JSON.
     """
 
+    # Starts an empty chain.
     def __init__(self):
         self.genesis = GENESIS_ANCHOR
         self.records = []
 
     # -- append ------------------------------------------------------------
 
+    # Adds one record to the end of the chain and returns the new anchor.
     def append(self, ciphertext_hash, timestamp, patient_id, record_id, tier):
         """
         Chain one record onto the head and return the new anchor as hex.
@@ -165,6 +184,8 @@ class AnchorChain:
 
     # -- head --------------------------------------------------------------
 
+    # The latest anchor (the "head"). It stands for the whole history, so
+    # publishing just this one value protects every record before it.
     def _head_bytes(self):
         """Current anchor as raw bytes. Genesis when the chain is empty."""
         if not self.records:
@@ -180,6 +201,8 @@ class AnchorChain:
         """
         return self._head_bytes().hex()
 
+    # Removes the newest entries. Used when a later step of an upload fails, so
+    # the chain does not keep a record that was never saved.
     def rollback(self, count=1):
         """
         Drop the most recent entries from the tail.
@@ -201,6 +224,9 @@ class AnchorChain:
 
     # -- verification ------------------------------------------------------
 
+    # Walks the chain from the start, recalculates every anchor and returns the
+    # position of the first one that does not match. None means nothing was
+    # altered.
     def detect_tamper(self):
         """
         Return the index of the first broken link, or None if intact.
@@ -229,12 +255,14 @@ class AnchorChain:
             expected_previous = entry["anchor"]
         return None
 
+    # Simple yes or no version of the check above.
     def verify_chain(self):
         """Recompute every anchor from genesis. True if all match."""
         return self.detect_tamper() is None
 
     # -- serialisation -----------------------------------------------------
 
+    # Turns the chain into plain text data so it can be saved to a file.
     def to_dict(self):
         """
         Serialise the chain to plain JSON safe types.
@@ -262,6 +290,7 @@ class AnchorChain:
             ],
         }
 
+    # Loads a saved chain back.
     @classmethod
     def from_dict(cls, data):
         """
@@ -295,6 +324,7 @@ class AnchorChain:
 
     # -- reporting ---------------------------------------------------------
 
+    # Chain length, and a short printable summary.
     def __len__(self):
         return len(self.records)
 
@@ -308,6 +338,7 @@ class AnchorChain:
 # Self test
 # ---------------------------------------------------------------------------
 
+# Test helper: prints PASS or FAIL.
 def _check(results, label, condition, detail=""):
     """Record and print one assertion."""
     results.append(bool(condition))
@@ -317,6 +348,8 @@ def _check(results, label, condition, detail=""):
     return bool(condition)
 
 
+# Built-in test: build 20 records, change one bit in record 7 and check that
+# position 7 is reported.
 def _self_test():
     """Build, verify, tamper with and round trip a 20 record chain."""
     import os
@@ -331,6 +364,7 @@ def _self_test():
     print("H(i) = SHA256( H(i-1) || ciphertext_hash || timestamp || patient_id )")
     print()
 
+    # Test 1: build a clean chain.
     # -- 1. build ---------------------------------------------------------
     print("=" * 68)
     print(f"1. BUILD A CHAIN OF {record_count} RECORDS")
@@ -360,6 +394,7 @@ def _self_test():
            chain.detect_tamper() is None)
     print()
 
+    # Test 2: check how often each level publishes.
     # -- 2. anchor intervals ----------------------------------------------
     print("=" * 68)
     print("2. ANCHOR INTERVALS BY TIER")
@@ -379,6 +414,7 @@ def _self_test():
             if should_anchor(i, TIER_POLICIES[1])] == [0, 10])
     print()
 
+    # Test 3: tamper with one record and catch it.
     # -- 3. tamper --------------------------------------------------------
     print("=" * 68)
     print(f"3. TAMPER WITH RECORD {tamper_index}")
@@ -399,6 +435,7 @@ def _self_test():
            f"got {chain.detect_tamper()}")
     print()
 
+    # Test 3b: undo an append.
     # -- 3b. rollback -----------------------------------------------------
     print("=" * 68)
     print("3b. ROLLBACK OF AN UNPUBLISHED APPEND")
@@ -427,6 +464,7 @@ def _self_test():
            rollback_chain.head() == GENESIS_ANCHOR.hex())
     print()
 
+    # Test 4: save and reload without losing the ability to detect tampering.
     # -- 4. round trip ----------------------------------------------------
     print("=" * 68)
     print("4. SERIALISE AND RELOAD")
@@ -470,6 +508,7 @@ def _self_test():
     return all(results)
 
 
+# Run this file directly to execute the test.
 if __name__ == "__main__":
     import sys
 

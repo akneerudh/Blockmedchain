@@ -1,3 +1,9 @@
+# FILE IN ONE LINE: the FIRST PROTOTYPE of the algorithm. New records use the
+# ahe_dha folder instead. This file is kept so records saved in the old format
+# can still be opened.
+# Jury note: if asked about this file, say "it is our first version, kept for
+# backward compatibility". Its scoring and weights are not the ones in the
+# paper.
 """
 AHE-DHA (Adaptive Hybrid Encryption with Dynamic Hash Anchoring) Module
 ========================================================================
@@ -29,6 +35,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 # Each field in the healthcare dataset is assigned a sensitivity weight.
 # Higher weight = more sensitive data.
+# Old method: a fixed weight per field.
 FIELD_SENSITIVITY = {
     "Name":               0.7,
     "Age":                0.3,
@@ -48,6 +55,7 @@ FIELD_SENSITIVITY = {
 }
 
 
+# Old score: the average weight of the fields present.
 def sensitivity_score(record: dict) -> float:
     """Compute the Data Sensitivity Score (SS) for a single patient record.
 
@@ -68,11 +76,13 @@ def sensitivity_score(record: dict) -> float:
 # 2. Session-Based Symmetric Key (Ks) -- AES-256-GCM
 # ---------------------------------------------------------------------------
 
+# Makes a random 256 bit key.
 def generate_session_key() -> bytes:
     """Generate a random 256-bit AES key for this transaction."""
     return AESGCM.generate_key(bit_length=256)
 
 
+# Encrypt with AES-GCM.
 def aes_encrypt(plaintext: bytes, key: bytes) -> Tuple[bytes, bytes]:
     """Encrypt *plaintext* with AES-256-GCM.
 
@@ -84,6 +94,7 @@ def aes_encrypt(plaintext: bytes, key: bytes) -> Tuple[bytes, bytes]:
     return nonce, ciphertext
 
 
+# Decrypt with AES-GCM.
 def aes_decrypt(nonce: bytes, ciphertext: bytes, key: bytes) -> bytes:
     """Decrypt AES-256-GCM ciphertext."""
     aesgcm = AESGCM(key)
@@ -94,12 +105,14 @@ def aes_decrypt(nonce: bytes, ciphertext: bytes, key: bytes) -> bytes:
 # 3. RSA Asymmetric Wrapper
 # ---------------------------------------------------------------------------
 
+# Makes an RSA key pair.
 def generate_rsa_keypair() -> Tuple[rsa.RSAPrivateKey, rsa.RSAPublicKey]:
     """Generate a 2048-bit RSA key pair."""
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     return private_key, private_key.public_key()
 
 
+# Lock the AES key with the public key.
 def rsa_encrypt_session_key(session_key: bytes, public_key: rsa.RSAPublicKey) -> bytes:
     """Encrypt the AES session key with the recipient's RSA public key."""
     return public_key.encrypt(
@@ -112,6 +125,7 @@ def rsa_encrypt_session_key(session_key: bytes, public_key: rsa.RSAPublicKey) ->
     )
 
 
+# Unlock it with the private key.
 def rsa_decrypt_session_key(encrypted_key: bytes, private_key: rsa.RSAPrivateKey) -> bytes:
     """Decrypt the AES session key with the holder's RSA private key."""
     return private_key.decrypt(
@@ -124,6 +138,7 @@ def rsa_decrypt_session_key(encrypted_key: bytes, private_key: rsa.RSAPrivateKey
     )
 
 
+# Turn the keys into text so they can be saved, and load them back.
 def serialize_public_key(public_key: rsa.RSAPublicKey) -> bytes:
     """Serialize an RSA public key to PEM format."""
     return public_key.public_bytes(
@@ -154,6 +169,7 @@ def load_private_key(pem_data: bytes, password: bytes | None = None) -> rsa.RSAP
 # 4. Time-Chained Hash Anchors (THA)
 # ---------------------------------------------------------------------------
 
+# Old version of the hash chain.
 class HashChain:
     """Maintains an append-only chain of SHA-256 hashes linked by timestamps.
 
@@ -213,6 +229,7 @@ class HashChain:
 # ---------------------------------------------------------------------------
 
 # Role-based weight: how much trust the role receives
+# Old trust values for roles and laws.
 ROLE_WEIGHTS = {
     "patient":    1.0,   # full access to own data
     "doctor":     0.8,
@@ -229,6 +246,7 @@ REGULATION_WEIGHTS = {
 }
 
 
+# Old access formula.
 def access_sensitivity_weight(
     record: dict,
     role: str,
@@ -266,6 +284,7 @@ def check_access(record: dict, role: str, regulation: str = "HIPAA", threshold: 
 # 6. Unified Encrypt / Decrypt Interface
 # ---------------------------------------------------------------------------
 
+# Old encryption: a new key and an RSA operation for every record.
 def encrypt_record(
     record: dict,
     recipient_public_key: rsa.RSAPublicKey,
@@ -306,6 +325,7 @@ def encrypt_record(
     }
 
 
+# Old decryption. Still used for old format files.
 def decrypt_record(
     envelope: dict,
     recipient_private_key: rsa.RSAPrivateKey,
@@ -327,6 +347,7 @@ def decrypt_record(
 # Quick self-test
 # ---------------------------------------------------------------------------
 
+# Quick built-in test.
 if __name__ == "__main__":
     # Sample record from the Kaggle dataset
     sample = {

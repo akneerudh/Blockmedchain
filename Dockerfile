@@ -1,3 +1,5 @@
+# FILE IN ONE LINE: the recipe for packaging the whole project into one
+# container that runs on any server.
 # BlockMedChain, hosted as a single self-contained container.
 #
 # The image carries three things that would otherwise be prerequisites for
@@ -14,6 +16,7 @@
 # ---------------------------------------------------------------------------
 # Stage 1: compile the contracts
 # ---------------------------------------------------------------------------
+# Stage 1: compile the smart contracts.
 FROM node:20-slim AS contracts
 
 WORKDIR /src
@@ -52,12 +55,14 @@ RUN npx truffle compile
 # ---------------------------------------------------------------------------
 # Stage 2: the Anvil binary
 # ---------------------------------------------------------------------------
+# Stage 2: get the Anvil blockchain program.
 FROM ghcr.io/foundry-rs/foundry:latest AS foundry
 
 
 # ---------------------------------------------------------------------------
 # Stage 3: runtime
 # ---------------------------------------------------------------------------
+# Stage 3: the final image with Python, the app and the compiled contracts.
 FROM python:3.11-slim AS runtime
 
 # curl is used by the entrypoint to poll the chain, and by the container

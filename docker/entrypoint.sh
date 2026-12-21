@@ -1,12 +1,16 @@
 #!/bin/sh
+# FILE IN ONE LINE: what the live server runs on startup: start the blockchain,
+# deploy the contracts if needed, then start the website.
 # Bring up the chain, deploy if needed, then serve.
 #
 # Order matters. The app resolves its contracts at import time, so the chain
 # has to be listening and the contracts deployed before serve.py starts, or
 # every request would 503 until a restart.
 
+# Stop immediately if any step fails.
 set -eu
 
+# Where data is kept on the server.
 DATA_DIR="${BLOCKMEDCHAIN_DATA_DIR:-/data}"
 STATE_FILE="${DATA_DIR}/anvil_state.json"
 RPC="${BLOCKMEDCHAIN_RPC:-http://127.0.0.1:8545}"
@@ -71,6 +75,7 @@ echo "[entrypoint] starting anvil"
 # account at genesis regardless of what the loaded state contains. Verified by
 # reloading a live state file with --accounts 200 and confirming both the
 # preserved block height and funded balances beyond index 9.
+# Start the blockchain, reachable only from inside the server.
 anvil \
     --host 127.0.0.1 \
     --port 8545 \
@@ -87,6 +92,7 @@ trap 'echo "[entrypoint] stopping anvil"; kill -TERM "${ANVIL_PID}" 2>/dev/null 
 
 echo "[entrypoint] waiting for ${RPC}"
 i=0
+# Wait until the blockchain answers.
 until curl -fsS -X POST -H 'Content-Type: application/json' \
         --data '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}' \
         "${RPC}" > /dev/null 2>&1; do
@@ -103,8 +109,10 @@ echo "[entrypoint] chain up"
 # Idempotent. Skips deployment when the recorded addresses still hold code,
 # which is the normal case for a restart against a persisted chain.
 echo "[entrypoint] ensuring contracts"
+# Deploy the contracts if missing.
 python deploy_contracts.py
 
 # --- app -------------------------------------------------------------------
 echo "[entrypoint] starting the app"
+# Start the website.
 exec python serve.py
